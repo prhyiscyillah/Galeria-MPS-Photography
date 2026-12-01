@@ -152,6 +152,13 @@
   #favBar button { width:auto; padding:9px 14px; font-size:.82rem; }
   #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#211d15; color:#fff; padding:10px 16px; border-radius:10px; font-size:.82rem; z-index:2000; display:none; max-width:90%; text-align:center; }
   #lightbox .lb-fav.on { background:#fff; color:#c0392b; }
+
+  /* Painel de salvar várias fotos */
+  #savePanel { position:fixed; inset:0; z-index:1500; background:rgba(10,8,4,.7); display:none; align-items:center; justify-content:center; padding:20px; }
+  #savePanel.open { display:flex; }
+  #savePanel .card { width:100%; max-width:360px; text-align:center; margin:0; }
+  #savePanel button { margin-top:10px; }
+  button:disabled { opacity:.55; cursor:default; }
 </style>
 </head>
 <body>
@@ -239,6 +246,7 @@ function convertToDirectImage(url) {
 }
 
 const app = document.getElementById('app');
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const params = new URLSearchParams(location.search);
 const gParam = params.get('g'); // novo formato: link curto, dados no Firebase
 const dParam = params.get('d'); // formato antigo: dados embutidos na própria URL (links já enviados)
@@ -501,22 +509,31 @@ function renderGallery(payload) {
         `).join('')}
       </div>
 
-      ${(payload.driveFolderLink && payload.permitirDownload !== false) ? `
+      ${payload.permitirDownload !== false ? `
         <div class="download-all">
-          <a class="btn" style="display:block;text-decoration:none;" href="${esc(payload.driveFolderLink)}" target="_blank" rel="noopener">📥 Baixar todas as fotos (ZIP)</a>
+          <button type="button" onclick="salvarTodas()">📲 Salvar todas na galeria</button>
+          ${payload.driveFolderLink ? `<a class="small" style="display:inline-block;margin-top:12px;color:var(--gold);" href="${esc(payload.driveFolderLink)}" target="_blank" rel="noopener">No computador? Baixar tudo em ZIP pelo Drive</a>` : ''}
         </div>
       ` : ''}
 
-      <p class="footer-tip">Toque em ♡ para marcar suas favoritas${payload.whatsapp ? ' e enviar a lista para a fotógrafa pelo WhatsApp' : ''}. Toque na foto para ver em tela cheia${payload.permitirDownload !== false ? ' e use o botão Salvar para baixar' : ''}.</p>
+      <p class="footer-tip">Toque em ♡ para marcar suas favoritas${payload.whatsapp ? ' e enviar a lista para a fotógrafa pelo WhatsApp' : ''}. Toque na foto para ver em tela cheia${payload.permitirDownload !== false ? ' e use o botão Salvar para guardar na galeria do celular' : ''}.${(payload.permitirDownload !== false && IS_IOS) ? ' No iPhone, escolha <b>Salvar Imagem</b> na janela que abrir.' : ''}</p>
     </div>
 
     <div id="favBar">
       <span class="fav-count" id="favCount"></span>
       <span class="fav-actions">
         <button type="button" class="secondary" id="favFilterBtn" onclick="toggleSoFavs()">Só favoritas</button>
-        ${payload.permitirDownload !== false ? `<button type="button" class="secondary" onclick="baixarFavoritas()">⬇ Baixar</button>` : ''}
+        ${payload.permitirDownload !== false ? `<button type="button" class="secondary" onclick="salvarFavoritas()">⬇ Salvar</button>` : ''}
         ${payload.whatsapp ? `<button type="button" onclick="enviarFavoritas()">Enviar no WhatsApp</button>` : ''}
       </span>
+    </div>
+
+    <div id="savePanel" role="dialog" aria-modal="true">
+      <div class="card">
+        <p id="saveText" style="margin:0 0 6px;"></p>
+        <button type="button" id="saveBtn" class="hidden"></button>
+        <button type="button" class="secondary" onclick="fecharPainel()">Fechar</button>
+      </div>
     </div>
 
     <div id="lightbox" aria-modal="true" role="dialog">
@@ -524,7 +541,7 @@ function renderGallery(payload) {
         <span id="lbCount"></span>
         <span style="display:flex;gap:8px;">
           <button type="button" id="lbFav" class="lb-btn lb-fav" onclick="toggleFav(STATE.lightboxIndex)">♡</button>
-          ${payload.permitirDownload !== false ? `<a id="lbSave" class="lb-btn" href="#" target="_blank" rel="noopener" download>⬇ Salvar</a>` : ''}
+          ${payload.permitirDownload !== false ? `<button type="button" id="lbSave" class="lb-btn" onclick="salvarFotoAtual()">⬇ Salvar</button>` : ''}
           <button type="button" class="lb-btn" onclick="fecharLightbox()">✕ Fechar</button>
         </span>
       </div>
@@ -583,37 +600,138 @@ function enviarFavoritas() {
     ' favorita' + (nums.length > 1 ? 's' : '') + (p.titulo ? ' da galeria "' + p.titulo + '"' : '') + ': ' + nums.join(', ') + '.';
   window.open('https://wa.me/' + p.whatsapp + '?text=' + encodeURIComponent(msg), '_blank');
 }
-function carregarJSZip() {
-  return new Promise((resolve, reject) => {
-    if (window.JSZip) return resolve(window.JSZip);
-    const s = document.createElement('script');
-    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
-    s.onload = () => resolve(window.JSZip);
-    s.onerror = () => reject(new Error('JSZip'));
-    document.head.appendChild(s);
+/* --------------------------- SALVAR NA GALERIA DO CELULAR --------------------------- */
+// iPhone: só a janela de compartilhar ("Salvar Imagem") manda a foto para o app Fotos.
+// Android: o download do arquivo de imagem já aparece na galeria (pasta Download).
+const LOTE_IOS = 10;
+const ARQUIVOS = new Map(); // índice -> promessa do arquivo
+const PRONTOS = new Map();  // índice -> arquivo já baixado
+let painelVez = 0;          // muda ao abrir/fechar o painel, para cancelar o que estava rodando
+
+// Fotos do Drive são exibidas em 1000px; para salvar, pede o tamanho original.
+function urlOriginal(u) {
+  return /googleusercontent\.com\/d\//.test(u) ? u.replace(/=[whs]\d+$/, '=s0') : u;
+}
+function prepararFoto(i) {
+  if (ARQUIVOS.has(i)) return ARQUIVOS.get(i);
+  const p = (async () => {
+    const r = await fetch(urlOriginal(STATE.payload.fotos[i]));
+    if (!r.ok) throw new Error('foto ' + (i + 1));
+    const blob = await r.blob();
+    if (!blob.type.startsWith('image/')) throw new Error('foto ' + (i + 1));
+    const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+    const file = new File([blob], 'MPS-foto-' + String(i + 1).padStart(3, '0') + '.' + ext, { type: blob.type });
+    PRONTOS.set(i, file);
+    return file;
+  })();
+  p.catch(() => ARQUIVOS.delete(i));
+  ARQUIVOS.set(i, p);
+  return p;
+}
+function liberarFotos(indices) {
+  indices.forEach(i => { ARQUIVOS.delete(i); PRONTOS.delete(i); });
+}
+function podeCompartilhar(files) {
+  return !!(navigator.share && navigator.canShare && navigator.canShare({ files }));
+}
+function baixarArquivo(file) {
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(file);
+  a.href = url; a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+/* Uma foto (tela cheia) */
+function prepararFotoAtual() {
+  const btn = document.getElementById('lbSave');
+  if (!btn) return;
+  const i = STATE.lightboxIndex;
+  if (PRONTOS.size > 6) liberarFotos([...PRONTOS.keys()].filter(k => k !== i));
+  btn.disabled = !PRONTOS.has(i);
+  btn.textContent = PRONTOS.has(i) ? '⬇ Salvar' : '⏳ Aguarde';
+  const liberar = () => {
+    if (STATE.lightboxIndex !== i) return;
+    btn.disabled = false; btn.textContent = '⬇ Salvar';
+  };
+  prepararFoto(i).then(liberar, liberar);
+}
+async function salvarFotoAtual() {
+  const i = STATE.lightboxIndex;
+  const file = PRONTOS.get(i);
+  if (!file) { // não deu para baixar o arquivo: abre a imagem para salvar na mão
+    window.open(urlOriginal(STATE.payload.fotos[i]), '_blank');
+    toast('Toque e segure a foto para salvar.');
+    return;
+  }
+  if (!IS_IOS) { baixarArquivo(file); toast('Foto salva! Veja na galeria (pasta Download).'); return; }
+  if (!podeCompartilhar([file])) { toast('Toque e segure a foto e escolha "Salvar em Fotos". Ou abra o link no Safari.'); return; }
+  try { await navigator.share({ files: [file] }); }
+  catch (e) { if (e.name !== 'AbortError') toast('Toque e segure a foto e escolha "Salvar em Fotos".'); }
+}
+
+/* Várias fotos */
+function salvarTodas() { salvarVarias(STATE.payload.fotos.map((_, i) => i)); }
+function salvarFavoritas() { salvarVarias([...STATE.favs].sort((a, b) => a - b)); }
+function painel(texto, rotulo, acao) {
+  document.getElementById('saveText').textContent = texto;
+  const b = document.getElementById('saveBtn');
+  b.classList.toggle('hidden', !rotulo);
+  b.disabled = false;
+  b.textContent = rotulo || '';
+  b.onclick = acao || null;
+  document.getElementById('savePanel').classList.add('open');
+}
+function fecharPainel() {
+  painelVez++;
+  document.getElementById('savePanel').classList.remove('open');
+}
+function salvarVarias(indices) {
+  if (!indices.length) return;
+  const vez = ++painelVez;
+  const n = indices.length;
+  const nFotos = q => q + (q === 1 ? ' foto' : ' fotos');
+  if (IS_IOS) { loteIOS(indices, 0, vez); return; }
+  painel('As fotos vão para a galeria (pasta Download). Se o navegador perguntar, permita baixar vários arquivos.', 'Salvar ' + nFotos(n), async () => {
+    let falhas = 0;
+    for (let k = 0; k < n; k++) {
+      if (vez !== painelVez) return;
+      painel('Salvando foto ' + (k + 1) + ' de ' + n + '...');
+      try { baixarArquivo(await prepararFoto(indices[k])); }
+      catch (e) { falhas++; }
+      liberarFotos([indices[k]]);
+      await new Promise(ok => setTimeout(ok, 600));
+    }
+    if (vez !== painelVez) return;
+    painel(falhas ? 'Terminou, mas ' + nFotos(falhas) + ' não baixou(aram). Abra a foto e toque em Salvar.' : 'Pronto! ✅ Veja as fotos na galeria.');
   });
 }
-async function baixarFavoritas() {
-  const idx = [...STATE.favs].sort((a, b) => a - b);
-  if (!idx.length) return;
-  toast('Preparando o ZIP das favoritas...');
-  try {
-    const JSZip = await carregarJSZip();
-    const zip = new JSZip();
-    for (const i of idx) {
-      const r = await fetch(STATE.payload.fotos[i]);
-      if (!r.ok) throw new Error('foto ' + (i + 1));
-      zip.file('foto-' + String(i + 1).padStart(3, '0') + '.jpg', await r.blob());
-    }
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'favoritas-mps-photography.zip';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  } catch (e) {
-    toast('Não foi possível montar o ZIP neste navegador. Abra cada foto e toque em Salvar.');
+async function loteIOS(indices, inicio, vez) {
+  const lote = indices.slice(inicio, inicio + LOTE_IOS);
+  const faixa = (inicio + 1) + ' a ' + (inicio + lote.length) + ' de ' + indices.length;
+  painel('Preparando fotos ' + faixa + '...');
+  let files;
+  try { files = await Promise.all(lote.map(prepararFoto)); }
+  catch (e) {
+    if (vez !== painelVez) return;
+    painel('Não foi possível baixar alguma foto. Confira a internet.', 'Tentar de novo', () => loteIOS(indices, inicio, vez));
+    return;
   }
+  if (vez !== painelVez) return;
+  if (!podeCompartilhar(files)) { painel('Este navegador não deixa salvar várias fotos. Abra o link no Safari.'); return; }
+  const enviar = async () => {
+    try { await navigator.share({ files }); }
+    catch (e) {
+      if (e.name !== 'AbortError') painel('Não abriu a janela. Toque de novo.', 'Salvar fotos ' + faixa, enviar);
+      return;
+    }
+    if (vez !== painelVez) return;
+    liberarFotos(lote);
+    const prox = inicio + lote.length;
+    if (prox >= indices.length) painel('Pronto! ✅ Veja as fotos no app Fotos.');
+    else loteIOS(indices, prox, vez);
+  };
+  painel('Toque no botão e escolha "Salvar ' + (files.length > 1 ? files.length + ' Imagens' : 'Imagem') + '".', 'Salvar fotos ' + faixa, enviar);
 }
 
 /* --------------------------- VISUALIZADOR EM TELA CHEIA --------------------------- */
@@ -637,10 +755,9 @@ function mostrarLightbox() {
   const i = STATE.lightboxIndex;
   const url = fotos[i];
   document.getElementById('lbImg').src = url;
-  const save = document.getElementById('lbSave');
-  if (save) save.href = url;
   document.getElementById('lbCount').textContent = (i + 1) + ' / ' + fotos.length;
   atualizarFavs();
+  prepararFotoAtual();
 }
 function initLightbox() {
   const lb = document.getElementById('lightbox');
