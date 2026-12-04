@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Editor de Fotos em Lote</title>
+<style>
+:root{--bg:#f6f4f1;--card:#fff;--tx:#1d1b19;--mu:#6d675f;--ac:#a4552f;--ln:#ddd7cf}
+@media (prefers-color-scheme:dark){:root{--bg:#151412;--card:#201e1b;--tx:#f1ede7;--mu:#a69f95;--ac:#e08a5f;--ln:#38342f}}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+#view{position:sticky;top:0;z-index:5;padding:8px;gap:6px;box-shadow:0 6px 14px rgba(0,0,0,.25)}
+#view button{padding:7px}
+section{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:14px;display:grid;gap:10px;min-width:0}
+h1{font-size:22px;margin:4px 0}h2{font-size:15px;margin:0}
+button,.btn{font:inherit;border:1px solid var(--ln);background:transparent;color:var(--tx);border-radius:10px;padding:11px 14px;cursor:pointer;text-align:center}
+button.on,.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+button:disabled{opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+label{display:grid;gap:4px;font-size:14px;color:var(--mu)}
+input[type=range]{width:100%;accent-color:var(--ac)}
+input[type=text],select{font:inherit;padding:10px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--tx)}
+canvas{max-width:100%;max-height:42vh;margin:auto;display:block;border-radius:8px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#thumbs{display:flex;gap:6px;overflow-x:auto}
+#thumbs img{height:60px;width:60px;object-fit:cover;border-radius:8px;border:3px solid transparent}
+#thumbs img.on{border-color:var(--ac)}
+small{color:var(--mu)}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Editor de Fotos em Lote</h1>
+<section>
+<label class="btn pri" style="color:#fff">Escolher fotos<input id="files" type="file" accept="image/*,.cr2,.CR2" multiple hidden></label>
+<small id="msg">Abre JPG, PNG e CR2 (Canon 80D). As fotos não saem do seu aparelho.</small>
+<div id="thumbs"></div>
+</section>
+<section id="view" hidden>
+<canvas id="cv"></canvas>
+<button id="orig">Segure para ver o original</button>
+</section>
+<section>
+<h2>Rosto</h2>
+<div class="row"><button id="fauto" class="pri">Retoque automático</button><button id="foff">Sem retoque</button></div>
+<label>Pele suave<input id="f_skin" type="range" min="0" max="100" value="0"></label>
+<label>Tirar olheiras<input id="f_dark" type="range" min="0" max="100" value="0"></label>
+<label>Corzinha nas bochechas<input id="f_blush" type="range" min="0" max="100" value="0"></label>
+<label>Cor nos lábios<input id="f_lip" type="range" min="0" max="100" value="0"></label>
+<label>Realçar olhos<input id="f_eye" type="range" min="0" max="100" value="0"></label>
+<label>Clarear dentes<input id="f_teeth" type="range" min="0" max="100" value="0"></label>
+<small id="fmsg">Vale para todas as fotos em que um rosto for encontrado.</small>
+</section>
+<section>
+<h2>Corpo</h2>
+<small>Toque na foto no meio da parte que quer afinar. Vale só para a foto atual.</small>
+<label>Afinar<input id="b_amt" type="range" min="0" max="100" value="0"></label>
+<label>Largura da área<input id="b_w" type="range" min="20" max="100" value="55"></label>
+<label>Altura da área<input id="b_h" type="range" min="15" max="100" value="55"></label>
+<label style="display:flex;gap:8px"><input id="b_guide" type="checkbox" checked>Mostrar a área marcada</label>
+<button id="b_off">Remover ajuste desta foto</button>
+</section>
+<section>
+<h2>Girar</h2>
+<div class="row"><button id="rl">↺ Girar</button><button id="rr">↻ Girar</button><button id="fl">⇋ Espelhar</button></div>
+<button id="rall">↻ Girar todas</button>
+</section>
+<section>
+<h2>Estilo</h2>
+<div class="row" id="presets"></div>
+<label class="btn">Importar preset .xmp do Lightroom<input id="xmp" type="file" accept=".xmp" hidden></label>
+<label>Força do estilo<input id="amt" type="range" min="0" max="120" value="100"></label>
+<label>Força do automático<input id="auto" type="range" min="0" max="100" value="0"></label>
+<label>Brilho<input id="bri" type="range" min="-50" max="50" value="0"></label>
+<label>Contraste<input id="con" type="range" min="-50" max="50" value="0"></label>
+<label>Saturação<input id="sat" type="range" min="-50" max="50" value="0"></label>
+<label>Temperatura<input id="tmp" type="range" min="-50" max="50" value="0"></label>
+<label>Nitidez<input id="shp" type="range" min="0" max="100" value="0"></label>
+<button id="reset">Voltar ao padrão</button>
+</section>
+<section>
+<h2>Marca d'água</h2>
+<input id="wm" type="text" value="MPS Photography" aria-label="Texto da marca d'água">
+<div class="row" id="marks"><button data-m="cor" class="on">Logo MPS</button><button data-m="branco">Logo branco</button><button data-m="texto">Só texto</button></div>
+<label class="btn">Usar outro logo PNG<input id="logo" type="file" accept="image/png,image/webp" hidden></label>
+<label>Posição<select id="pos"><option value="br">Inferior direita</option><option value="bl">Inferior esquerda</option><option value="bc">Inferior centro</option><option value="c">Centro</option></select></label>
+<label>Tamanho<input id="wsize" type="range" min="8" max="60" value="22"></label>
+<label>Opacidade (0 = sem marca)<input id="wop" type="range" min="0" max="100" value="90"></label>
+</section>
+<section>
+<button class="pri" id="one" disabled>Baixar esta foto</button>
+<button id="all" disabled>Baixar todas (.zip)</button>
+<small id="status">Saída em JPG, com até 4096 px no lado maior.</small>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script type="text/xmp" id="rabbit"><x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000, 0000/00/00-00:00:00        ">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:PresetType="Normal"
+   crs:Cluster=""
+   crs:UUID="E6F80FC98238A64BAF6BDEC437DC965E"
+   crs:SupportsAmount="True"
+   crs:SupportsColor="True"
+   crs:SupportsMonochrome="True"
+   crs:SupportsHighDynamicRange="True"
+   crs:SupportsNormalDynamicRange="True"
+   crs:SupportsSceneReferred="True"
+   crs:SupportsOutputReferred="True"
+   crs:RequiresRGBTables="False"
+   crs:CameraModelRestriction=""
+   crs:Copyright=""
+   crs:ContactInfo=""
+   crs:Version="14.0"
+   crs:ProcessVersion="11.0"
+   crs:WhiteBalance="Custom"
+   crs:Temperature="12750"
+   crs:Tint="+6"
+   crs:Exposure2012="+0.21"
+   crs:Contrast2012="+4"
+   crs:Highlights2012="-18"
+   crs:Shadows2012="+72"
+   crs:Whites2012="-36"
+   crs:Blacks2012="+35"
+   crs:Texture="0"
+   crs:Clarity2012="0"
+   crs:Dehaze="0"
+   crs:Vibrance="0"
+   crs:Saturation="0"
+   crs:ParametricShadows="0"
+   crs:ParametricDarks="0"
+   crs:ParametricLights="0"
+   crs:ParametricHighlights="0"
+   crs:ParametricShadowSplit="25"
+   crs:ParametricMidtoneSplit="50"
+   crs:ParametricHighlightSplit="75"
+   crs:Sharpness="40"
+   crs:SharpenRadius="+1.0"
+   crs:SharpenDetail="25"
+   crs:SharpenEdgeMasking="0"
+   crs:LuminanceSmoothing="0"
+   crs:ColorNoiseReduction="25"
+   crs:ColorNoiseReductionDetail="50"
+   crs:ColorNoiseReductionSmoothness="50"
+   crs:HueAdjustmentRed="+8"
+   crs:HueAdjustmentOrange="+17"
+   crs:HueAdjustmentYellow="+4"
+   crs:HueAdjustmentGreen="-1"
+   crs:HueAdjustmentAqua="+15"
+   crs:HueAdjustmentBlue="0"
+   crs:HueAdjustmentPurple="+9"
+   crs:HueAdjustmentMagenta="+25"
+   crs:SaturationAdjustmentRed="-19"
+   crs:SaturationAdjustmentOrange="-4"
+   crs:SaturationAdjustmentYellow="-56"
+   crs:SaturationAdjustmentGreen="-68"
+   crs:SaturationAdjustmentAqua="+5"
+   crs:SaturationAdjustmentBlue="-21"
+   crs:SaturationAdjustmentPurple="-23"
+   crs:SaturationAdjustmentMagenta="-12"
+   crs:LuminanceAdjustmentRed="-20"
+   crs:LuminanceAdjustmentOrange="-5"
+   crs:LuminanceAdjustmentYellow="0"
+   crs:LuminanceAdjustmentGreen="-3"
+   crs:LuminanceAdjustmentAqua="-12"
+   crs:LuminanceAdjustmentBlue="+4"
+   crs:LuminanceAdjustmentPurple="0"
+   crs:LuminanceAdjustmentMagenta="0"
+   crs:SplitToningShadowHue="18"
+   crs:SplitToningShadowSaturation="11"
+   crs:SplitToningHighlightHue="45"
+   crs:SplitToningHighlightSaturation="8"
+   crs:SplitToningBalance="0"
+   crs:ColorGradeMidtoneHue="0"
+   crs:ColorGradeMidtoneSat="0"
+   crs:ColorGradeShadowLum="0"
+   crs:ColorGradeMidtoneLum="0"
+   crs:ColorGradeHighlightLum="0"
+   crs:ColorGradeBlending="80"
+   crs:ColorGradeGlobalHue="0"
+   crs:ColorGradeGlobalSat="0"
+   crs:ColorGradeGlobalLum="0"
+   crs:AutoLateralCA="0"
+   crs:LensProfileEnable="0"
+   crs:LensManualDistortionAmount="0"
+   crs:VignetteAmount="0"
+   crs:DefringePurpleAmount="0"
+   crs:DefringePurpleHueLo="30"
+   crs:DefringePurpleHueHi="70"
+   crs:DefringeGreenAmount="0"
+   crs:DefringeGreenHueLo="40"
+   crs:DefringeGreenHueHi="60"
+   crs:PerspectiveUpright="0"
+   crs:PerspectiveVertical="0"
+   crs:PerspectiveHorizontal="0"
+   crs:PerspectiveRotate="0.0"
+   crs:PerspectiveAspect="0"
+   crs:PerspectiveScale="100"
+   crs:PerspectiveX="0.00"
+   crs:PerspectiveY="0.00"
+   crs:GrainAmount="0"
+   crs:PostCropVignetteAmount="0"
+   crs:ShadowTint="-8"
+   crs:RedHue="+29"
+   crs:RedSaturation="-13"
+   crs:GreenHue="+53"
+   crs:GreenSaturation="-13"
+   crs:BlueHue="-15"
+   crs:BlueSaturation="-6"
+   crs:OverrideLookVignette="False"
+   crs:ToneCurveName2012="Custom"
+   crs:HasSettings="True"
+   crs:CropConstrainToWarp="0"
+   crs:AsShotTemperature="7500"
+   crs:AsShotTint="21">
+   <crs:Name>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">RABBIT PRESET</rdf:li>
+    </rdf:Alt>
+   </crs:Name>
+   <crs:ShortName>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default"/>
+    </rdf:Alt>
+   </crs:ShortName>
+   <crs:SortName>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default"/>
+    </rdf:Alt>
+   </crs:SortName>
+   <crs:Group>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">COELHO BOSS</rdf:li>
+    </rdf:Alt>
+   </crs:Group>
+   <crs:Description>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default"/>
+    </rdf:Alt>
+   </crs:Description>
+   <crs:ToneCurvePV2012>
+    <rdf:Seq>
+     <rdf:li>0, 14</rdf:li>
+     <rdf:li>28, 35</rdf:li>
+     <rdf:li>96, 97</rdf:li>
+     <rdf:li>177, 183</rdf:li>
+     <rdf:li>255, 244</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012>
+   <crs:ToneCurvePV2012Red>
+    <rdf:Seq>
+     <rdf:li>0, 0</rdf:li>
+     <rdf:li>46, 20</rdf:li>
+     <rdf:li>80, 60</rdf:li>
+     <rdf:li>114, 122</rdf:li>
+     <rdf:li>176, 194</rdf:li>
+     <rdf:li>255, 255</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012Red>
+   <crs:ToneCurvePV2012Green>
+    <rdf:Seq>
+     <rdf:li>0, 0</rdf:li>
+     <rdf:li>44, 25</rdf:li>
+     <rdf:li>75, 56</rdf:li>
+     <rdf:li>115, 123</rdf:li>
+     <rdf:li>177, 200</rdf:li>
+     <rdf:li>255, 255</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012Green>
+   <crs:ToneCurvePV2012Blue>
+    <rdf:Seq>
+     <rdf:li>0, 0</rdf:li>
+     <rdf:li>35, 17</rdf:li>
+     <rdf:li>80, 65</rdf:li>
+     <rdf:li>117, 122</rdf:li>
+     <rdf:li>172, 198</rdf:li>
+     <rdf:li>255, 255</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012Blue>
+   
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta></script>
+<script src="face.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+function parseXMP(t){const g=k=>{const m=t.match(new RegExp('crs:'+k+'="([^"]*)"'));return m?parseFloat(m[1])||0:0};
+ const curve=n=>{const m=t.match(new RegExp('<crs:'+n+'>([\\s\\S]*?)</crs:'+n+'>'));return m?[...m[1].matchAll(/<rdf:li>\s*(\d+),\s*(\d+)/g)].map(q=>[q[1]/255,q[2]/255]):null};
+ const C="Red Orange Yellow Green Aqua Blue Purple Magenta".split(" "),T=g("Temperature"),A=g("AsShotTemperature");
+ return{ev:g("Exposure2012"),con:g("Contrast2012"),hi:g("Highlights2012"),sh:g("Shadows2012"),wh:g("Whites2012"),bl:g("Blacks2012"),
+ mired:T&&A?1e6/A-1e6/T:0,tmp:g("IncrementalTemperature"),sat:g("Saturation"),vib:g("Vibrance"),clar:g("Clarity2012"),vig:-g("PostCropVignetteAmount"),
+ h:C.map(c=>g("HueAdjustment"+c)),s:C.map(c=>g("SaturationAdjustment"+c)),l:C.map(c=>g("LuminanceAdjustment"+c)),
+ st:[g("SplitToningShadowHue"),g("SplitToningShadowSaturation"),g("SplitToningHighlightHue"),g("SplitToningHighlightSaturation")],
+ cal:[g("RedHue"),g("GreenHue"),g("BlueHue")],mono:/crs:ConvertToGrayscale="True"/.test(t),
+ curves:["ToneCurvePV2012","ToneCurvePV2012Red","ToneCurvePV2012Green","ToneCurvePV2012Blue"].map(curve)}}
+const P={"Rabbit":parseXMP($("rabbit").textContent),
+ "Casal Claro":{ev:.3,con:-8,hi:-22,sh:38,wh:18,bl:30,tmp:2,vib:8,sat:-4,h:[4,0,-8,25,8,-14,0,0],s:[-5,-4,-30,-40,-8,-22,-20,-10],l:[5,14,18,5,12,10,0,0],st:[200,7,32,6],curves:[[[0,.035],[.25,.27],[.5,.54],[.75,.79],[1,.985]]]},
+ "Estúdio Escuro":{ev:-.05,con:22,hi:-8,sh:-6,wh:12,bl:-30,sat:-6,vib:6,clar:45,vig:55,s:[0,-4,-8,-15,0,-30,-30,-20]},
+ "Natural":{},"P&B":{mono:true,con:18,clar:15}};
+let list=[],cur=0,preset="Rabbit",logo=null,orig=false,dl=null,busy=false,lutKey="",lutCache;
+if(window.claude&&window.claude.use)claude.use("downloads").then(d=>{dl=d;buttons()});
+else dl={save:async({filename,data})=>{const a=document.createElement("a");a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}};
+const val=id=>+$(id).value,cl=v=>v<0?0:v>1?1:v;
+const FK=["skin","dark","blush","lip","eye","teeth"],fopt=()=>Object.fromEntries(FK.map(k=>[k,val("f_"+k)/100])),fon=()=>FK.some(k=>val("f_"+k)>0);
+async function faces(it){if(!fon())return;if(!it.faces){const c=await decode(it,1400);it.faces=await findFaces(c)}return it.faces}
+const BODY={a:0,w:55,h:55,x:.5,y:.6};
+function slim(c,b){if(!b||!b.a)return;const x=c.getContext("2d"),W=c.width,H=c.height,src=x.getImageData(0,0,W,H),out=x.createImageData(W,H),s=src.data,d=out.data;d.set(s);
+ const cx=b.x*W,cy=b.y*H,R=b.w/100*W/2,V=b.h/100*H/2,k=b.a/100*.2;
+ for(let y=Math.max(0,Math.floor(cy-V));y<Math.min(H,cy+V);y++){const v=(y-cy)/V,fy=Math.min(1,(1-v*v)*1.8);
+  for(let X=Math.max(0,Math.floor(cx-R));X<Math.min(W,cx+R);X++){const u=(X-cx)/R,q=1-u*u,sx=Math.min(W-1.001,Math.max(0,cx+R*u*(1+k*fy*q*q))),i0=sx|0,t=sx-i0,p=(y*W+i0)*4,o=(y*W+X)*4;
+   for(let n=0;n<3;n++)d[o+n]=s[p+n]*(1-t)+s[p+4+n]*t}}
+ x.putImageData(out,0,0)}
+function guide(c,b){if(!b||!b.a||!$("b_guide").checked)return;const x=c.getContext("2d");x.save();x.strokeStyle="#fff";x.lineWidth=2;x.setLineDash([8,6]);x.shadowColor="#000";x.shadowBlur=4;x.beginPath();x.ellipse(b.x*c.width,b.y*c.height,b.w/200*c.width,b.h/200*c.height,0,0,7);x.stroke();x.restore()}
+function syncBody(){const b=(list[cur]&&list[cur].body)||BODY;$("b_amt").value=b.a;$("b_w").value=b.w;$("b_h").value=b.h}
+function setBody(ch){const it=list[cur];if(!it)return;it.body={...BODY,...it.body,...ch};stale();later()}
+function sharpen(c){const a=val("shp")/100*1.6;if(!a)return;const x=c.getContext("2d"),W=c.width,H=c.height,im=x.getImageData(0,0,W,H),d=im.data,L=new Float32Array(W*H);
+ for(let i=0;i<L.length;i++)L[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];const r=Math.max(1,Math.round(Math.max(W,H)/2000)),B=boxBlur(boxBlur(L,W,H,r),W,H,r);
+ for(let i=0;i<L.length;i++){const f=L[i]-B[i],n=Math.max(0,Math.abs(f)-1.5),q=Math.max(-40,Math.min(40,Math.sign(f)*n*a*1.5));for(let k=0;k<3;k++)d[i*4+k]+=q}
+ x.putImageData(im,0,0)}
+function buttons(){$("one").disabled=$("all").disabled=busy||!list.length||!dl;
+ if(list.length&&!dl)$("status").textContent="Download indisponível nesta tela. Abra a página no navegador."}
+function load(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);ok(i)};i.onerror=()=>{URL.revokeObjectURL(u);no()};i.src=u})}
+/* CR2: usa o JPEG em tamanho cheio que a câmera grava dentro do arquivo */
+async function readCR2(f){const v=new DataView(await f.slice(0,65536).arrayBuffer());if(v.getUint16(0)!==0x4949)throw 0;
+ const p=v.getUint32(4,true),n=v.getUint16(p,true);let off=0,len=0,ori=1;
+ for(let i=0;i<n;i++){const e=p+2+i*12,tag=v.getUint16(e,true),x=v.getUint16(e+2,true)==3?v.getUint16(e+8,true):v.getUint32(e+8,true);if(tag==273)off=x;if(tag==279)len=x;if(tag==274)ori=x}
+ if(!off||!len)throw 0;return{blob:f.slice(off,off+len,"image/jpeg"),ori}}
+async function decode(it,max){const i=await load(it.blob),s=Math.min(1,max/Math.max(i.naturalWidth,i.naturalHeight)),w=Math.round(i.naturalWidth*s),h=Math.round(i.naturalHeight*s),
+ side=it.ori==6||it.ori==8,c=document.createElement("canvas");c.width=side?h:w;c.height=side?w:h;const x=c.getContext("2d");
+ x.translate(c.width/2,c.height/2);x.rotate({3:Math.PI,6:Math.PI/2,8:-Math.PI/2}[it.ori]||0);x.drawImage(i,-w/2,-h/2,w,h);return turn(c,it.rot||0,it.flip)}
+function turn(c,r,f){if(!r&&!f)return c;const o=document.createElement("canvas"),side=r%2;o.width=side?c.height:c.width;o.height=side?c.width:c.height;const x=o.getContext("2d");x.translate(o.width/2,o.height/2);if(f)x.scale(-1,1);x.rotate(r*Math.PI/2);x.drawImage(c,-c.width/2,-c.height/2);return o}
+function analyze(c){const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data,h=new Array(256).fill(0);let n=0;
+ for(let i=0;i<d.length;i+=16){h[Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2])]++;n++}
+ const pct=p=>{let a=0;for(let i=0;i<256;i++){a+=h[i];if(a>=n*p)return i}return 255};
+ let lo=Math.min(pct(.005),50),hi=Math.max(pct(.995),200),mid=cl((pct(.5)-lo)/(hi-lo))||.4;
+ return{lo:lo/255,hi:hi/255,gamma:Math.min(1.25,Math.max(.8,Math.log(.45)/Math.log(Math.min(.9,Math.max(.1,mid)))))}}
+function spline(p){if(!p||p.length<2)return v=>v;const n=p.length,d=[],m=[];for(let i=0;i<n-1;i++)d[i]=(p[i+1][1]-p[i][1])/(p[i+1][0]-p[i][0]);
+ for(let i=0;i<n;i++)m[i]=!i?d[0]:i==n-1?d[n-2]:d[i-1]*d[i]<=0?0:2/(1/d[i-1]+1/d[i]);
+ return v=>{if(v<=p[0][0])return p[0][1];if(v>=p[n-1][0])return p[n-1][1];let i=0;while(v>p[i+1][0])i++;const h=p[i+1][0]-p[i][0],t=(v-p[i][0])/h,a=t*t,b=a*t;
+ return p[i][1]*(2*b-3*a+1)+h*m[i]*(b-2*a+t)+p[i+1][1]*(3*a-2*b)+h*m[i+1]*(b-a)}}
+function hsl(r,g,b){const M=Math.max(r,g,b),m=Math.min(r,g,b),L=(M+m)/2,d=M-m;if(!d)return[0,0,L];const S=d/(1-Math.abs(2*L-1));
+ let H=M==r?(g-b)/d:M==g?(b-r)/d+2:(r-g)/d+4;return[(H*60+360)%360,Math.min(1,S),L]}
+function rgb(h,s,l){const a=s*Math.min(l,1-l),f=n=>{const k=(n+h/30)%12;return l-a*Math.max(-1,Math.min(k-3,9-k,1))};return[f(0),f(8),f(4)]}
+const CEN=[0,30,60,120,180,240,275,315,360];
+function grade(c,p,cv){const g=2**(p.ev||0),mi=p.mired||0,t=(p.tmp||0)/100;
+ c=c.map((v,k)=>{v=cl((v**2.2*g))**(1/2.2);v*=k==0?1+mi*.0004+t*.4:k==2?1-mi*.0006-t*.4:1;v=cl(v);
+  v+=(p.con||0)/100*.9*v*(1-v)*(v-.5)*2;
+  const w=cl((v-.35)/.55);v+=(p.hi||0)/100*.22*w*w*(3-2*w)*(1-v*v*v*.6)+(p.sh||0)/100*.12*6.75*v*(1-v)**2+(p.wh||0)/100*.12*v**3+(p.bl||0)/100*.07*(1-v)**3;
+  return cl(cv[k+1](cl(cv[0](cl(v)))))});
+ if(p.cal){const[a,b,d]=p.cal.map(v=>v*.0012),[r,gr,bl]=c;c=[cl(r+(-b*0)*gr),cl(gr+a*(r-gr)-d*(bl-gr)*.5),cl(bl+b*(gr-bl))]}
+ let[H,S,L]=hsl(...c);let i=0;while(H>=CEN[i+1])i++;const f=(H-CEN[i])/(CEN[i+1]-CEN[i]),mix=q=>q?(q[i%8]*(1-f)+q[(i+1)%8]*f)/100:0;
+ const col=Math.min(1,S*2.5),ls=mix(p.l);H=(H+mix(p.h)*30+360)%360;S=cl(S*(1+mix(p.s))*(1+(p.sat||0)/100)*(1+(p.vib||0)/100*(1-S)));L=cl(L+ls*.18*col*4*L*(1-L));
+ c=rgb(H,p.mono?0:S,L);
+ if(p.st){const l=.299*c[0]+.587*c[1]+.114*c[2];[[0,(1-l)**2],[2,l*l]].forEach(([j,w])=>{const q=rgb(p.st[j],1,.5),ql=.299*q[0]+.587*q[1]+.114*q[2];c=c.map((v,k)=>cl(v+(q[k]-ql)*p.st[j+1]/100*.3*w*4*Math.min(l,1-l+.15)))})}
+ return c}
+const N=33;
+function makeLUT(){const p=P[preset],key=preset+val("amt");if(key==lutKey)return lutCache;const cv=[0,1,2,3].map(i=>spline(p.curves&&p.curves[i])),a=val("amt")/100,L=new Float32Array(N*N*N*3);let n=0;
+ for(let r=0;r<N;r++)for(let g=0;g<N;g++)for(let b=0;b<N;b++){const i=[r/32,g/32,b/32],o=grade(i,p,cv);for(let k=0;k<3;k++)L[n++]=(i[k]+(o[k]-i[k])*a)*255}
+ lutKey=key;return lutCache=L}
+function blurMap(d,W,H){const w=Math.max(8,Math.round(W/8)),h=Math.max(8,Math.round(H/8)),m=new Float32Array(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(Math.floor((y+.5)*H/h)*W+Math.floor((x+.5)*W/w))*4;m[y*w+x]=.299*d[i]+.587*d[i+1]+.114*d[i+2]}
+ const r=Math.max(2,Math.round(w/60)),pass=(src,dx,dy)=>{const o=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0;for(let k=-r;k<=r;k++)s+=src[Math.min(h-1,Math.max(0,y+k*dy))*w+Math.min(w-1,Math.max(0,x+k*dx))];o[y*w+x]=s/(2*r+1)}return o};
+ const o=pass(pass(m,1,0),0,1);return(x,y)=>{const fx=Math.max(0,Math.min(w-1.001,x*w/W-.5)),fy=Math.max(0,Math.min(h-1.001,y*h/H-.5)),X=fx|0,Y=fy|0,a=fx-X,b=fy-Y,q=Y*w+X;return(o[q]*(1-a)+o[q+1]*a)*(1-b)+(o[q+w]*(1-a)+o[q+w+1]*a)*b}}
+function process(c,s){const x=c.getContext("2d"),W=c.width,H=c.height,im=x.getImageData(0,0,W,H),d=im.data,p=P[preset],A=val("auto")/100,L=makeLUT(),amt=val("amt")/100;
+ const bri=val("bri"),con=1+val("con")/100,sat=1+val("sat")/100,t=val("tmp")*.7;
+ const pre=new Uint8ClampedArray(256);for(let v=0;v<256;v++){const n=cl((v/255-s.lo)/(s.hi-s.lo))**s.gamma*255;let o=v+(n-v)*A;pre[v]=(o-128)*con+128+bri}
+ const pr=new Uint8ClampedArray(256),pb=new Uint8ClampedArray(256);for(let v=0;v<256;v++){pr[v]=pre[v]+t;pb[v]=pre[v]-t}
+ for(let i=0;i<d.length;i+=4){const r=pr[d[i]]*32/255,g=pre[d[i+1]]*32/255,b=pb[d[i+2]]*32/255,R=Math.min(31,r|0),G=Math.min(31,g|0),B=Math.min(31,b|0),u=r-R,v=g-G,w=b-B,o=((R*N+G)*N+B)*3;
+  for(let k=0;k<3;k++){const q=o+k,a=L[q]+(L[q+3]-L[q])*w,e=L[q+99]+(L[q+102]-L[q+99])*w,f=L[q+3267]+(L[q+3270]-L[q+3267])*w,h=L[q+3366]+(L[q+3369]-L[q+3366])*w,m=a+(e-a)*v,n=f+(h-f)*v;d[i+k]=m+(n-m)*u}
+  if(sat!=1){const l=.299*d[i]+.587*d[i+1]+.114*d[i+2];for(let k=0;k<3;k++)d[i+k]=l+(d[i+k]-l)*sat}}
+ const cla=(p.clar||0)/100*amt,vig=(p.vig||0)/100*amt;
+ if(cla||vig){const bm=cla?blurMap(d,W,H):null;for(let y=0;y<H;y++)for(let X=0;X<W;X++){const i=(y*W+X)*4;let add=0,m=1;
+  if(cla){const l=.299*d[i]+.587*d[i+1]+.114*d[i+2];add=Math.max(-30,Math.min(30,(l-bm(X,y))*cla*.6))}
+  if(vig){const dx=X/W-.5,dy=y/H-.5,q=cl((Math.sqrt(dx*dx+dy*dy)*1.414-.35)/.65);m=1-vig*q*q*(3-2*q)}
+  for(let k=0;k<3;k++)d[i+k]=(d[i+k]+add)*m}}
+ x.putImageData(im,0,0)}
+function mark(c){const op=val("wop")/100,text=$("wm").value.trim();if(!op||(!logo&&!text))return;
+ const x=c.getContext("2d"),W=c.width,H=c.height,m=Math.min(W,H)*.035;let w=W*val("wsize")/100,h;x.save();x.globalAlpha=op;
+ if(logo){h=w*logo.naturalHeight/logo.naturalWidth;if(h>H*.5){w*=H*.5/h;h=H*.5}}
+ else{x.font="600 100px Georgia,serif";const f=100*w/x.measureText(text).width;h=Math.min(f,H*.2);x.font=`600 ${h}px Georgia,serif`;w=x.measureText(text).width}
+ const q=$("pos").value,px=q=="bl"?m:q=="br"?W-w-m:(W-w)/2,py=q=="c"?(H-h)/2:H-h-m;
+ if(logo)x.drawImage(logo,px,py,w,h);else{x.textBaseline="top";x.fillStyle="#fff";x.shadowColor="rgba(0,0,0,.6)";x.shadowBlur=h*.2;x.fillText(text,px,py)}
+ x.restore()}
+let shown=null;
+async function render(){const it=list[cur];if(!it)return;if(!it.prev){const p=await decode(it,1100);if(shown&&shown!==it)shown.prev=null;it.prev=p;shown=it;if(list[cur]!==it){return render()}}
+ const c=document.createElement("canvas");c.width=it.prev.width;c.height=it.prev.height;c.getContext("2d").drawImage(it.prev,0,0);
+ if(!orig){if(fon()){try{if(!it.faces)$("fmsg").textContent="Procurando rostos…";await faces(it);if(list[cur]!==it)return;$("fmsg").textContent=it.faces.length?`${it.faces.length} rosto(s) nesta foto.`:"Nenhum rosto encontrado nesta foto."}catch{$("fmsg").textContent="Não consegui carregar o retoque. Confira a internet."}}process(c,it.stats);retouch(c,it.faces,fopt());slim(c,it.body);sharpen(c);mark(c);guide(c,it.body)}const v=$("cv");v.width=c.width;v.height=c.height;v.getContext("2d").drawImage(c,0,0)}
+let raf;const later=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(render)};
+$("files").onchange=async e=>{const fs=[...e.target.files];let bad=0;
+ for(const f of fs){$("msg").textContent="Abrindo "+f.name+"…";try{const it={name:f.name,...(/\.cr2$/i.test(f.name)?await readCR2(f):{blob:f,ori:1})};const p=await decode(it,300);it.stats=analyze(p);it.thumb=p.toDataURL("image/jpeg",.6);list.push(it)}catch{bad++}}
+ e.target.value="";$("thumbs").replaceChildren(...list.map((it,i)=>{const t=new Image();t.src=it.thumb;t.alt=it.name;t.className=i==cur?"on":"";
+  t.onclick=()=>{cur=i;syncBody();[...$("thumbs").children].forEach((n,j)=>n.className=j==i?"on":"");render()};return t}));
+ $("msg").textContent=`${list.length} foto(s) carregada(s).`+(bad?` ${bad} não abriu(ram): use JPG, PNG ou CR2.`:"");
+ $("view").hidden=!list.length;syncBody();buttons();render()};
+async function rotate(its,d,flip){busy=true;buttons();for(const it of its){if(flip)it.flip=!it.flip;else it.rot=((it.rot||0)+(it.flip?4-d:d))%4;it.prev=null;it.faces=null;it.body=null;const i=list.indexOf(it);try{it.thumb=(await decode(it,300)).toDataURL("image/jpeg",.6);$("thumbs").children[i].src=it.thumb}catch{}}busy=false;stale();buttons();render()}
+const act=(d,f,all)=>()=>{if(!busy&&list.length)rotate(all?list:[list[cur]],d,f)};
+$("rl").onclick=act(3);$("rr").onclick=act(1);$("fl").onclick=act(0,true);$("rall").onclick=act(1,false,true);
+const setF=v=>{FK.forEach((k,i)=>$("f_"+k).value=v[i]);stale();later()};$("fauto").onclick=()=>setF([45,65,25,20,15,45]);$("foff").onclick=()=>{setF([0,0,0,0,0,0]);$("fmsg").textContent="Retoque desligado."};
+FK.forEach(k=>$("f_"+k).oninput=later);
+$("b_amt").oninput=()=>setBody({a:val("b_amt")});$("b_w").oninput=()=>setBody({w:val("b_w")});$("b_h").oninput=()=>setBody({h:val("b_h")});$("b_guide").onchange=later;
+$("b_off").onclick=()=>{const it=list[cur];if(it){it.body=null;syncBody();stale();later()}};
+$("cv").onclick=e=>{const r=$("cv").getBoundingClientRect(),it=list[cur];if(!it)return;setBody({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,a:(it.body&&it.body.a)||40});syncBody()};
+function addBtn(n){const b=document.createElement("button");b.textContent=n;b.className=n==preset?"on":"";
+ b.onclick=()=>{preset=n;[...$("presets").children].forEach(k=>k.className=k.textContent==n?"on":"");later()};$("presets").append(b);return b}
+Object.keys(P).forEach(addBtn);
+$("xmp").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const t=await f.text();if(!t.includes("crs:")){$("status").textContent="Esse arquivo não é um preset .xmp.";return}
+ const n=f.name.replace(/\.xmp$/i,"").slice(0,24),isNew=!P[n];P[n]=parseXMP(t);lutKey="";const b=isNew?addBtn(n):[...$("presets").children].find(k=>k.textContent==n);b.click()};
+["shp","amt","auto","bri","con","sat","tmp","wm","pos","wsize","wop"].forEach(i=>$(i).oninput=later);
+$("reset").onclick=()=>{$("auto").value=0;$("amt").value=100;["bri","con","sat","tmp","shp"].forEach(i=>$(i).value=0);$("presets").firstChild.click()};
+let mps=null,mpsW=null;
+const pick=m=>{[...$("marks").children].forEach(k=>k.className=k.dataset.m==m?"on":"");logo=m=="cor"?mps:m=="branco"?mpsW:null;stale();later()};
+[...$("marks").children].forEach(k=>k.onclick=()=>pick(k.dataset.m));
+const mi=new Image();mi.onload=()=>{mps=mi;const c=document.createElement("canvas");c.width=mi.naturalWidth;c.height=mi.naturalHeight;const x=c.getContext("2d");x.drawImage(mi,0,0);x.globalCompositeOperation="source-in";x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);
+ const w=new Image();w.onload=()=>{mpsW=w;if($("marks").children[1].className=="on")pick("branco")};w.src=c.toDataURL();if($("marks").children[0].className=="on")pick("cor")};mi.src="logo.png";
+$("logo").onchange=async e=>{if(!e.target.files[0])return;try{const l=await load(e.target.files[0]);pick("outro");logo=l;later()}catch{$("status").textContent="Não consegui abrir o logo."}e.target.value=""};
+const o=$("orig"),set=v=>{orig=v;render()};o.onpointerdown=()=>set(true);o.onpointerup=o.onpointerleave=o.onpointercancel=()=>{if(orig)set(false)};o.oncontextmenu=e=>e.preventDefault();
+async function exportBlob(it){const c=await decode(it,4096);const fs=await faces(it);process(c,it.stats);retouch(c,fs,fopt());slim(c,it.body);sharpen(c);mark(c);return new Promise((ok,no)=>c.toBlob(b=>{c.width=c.height=0;b?ok(b):no(new Error())},"image/jpeg",.92))}
+const nameOf=(it,i)=>(it.name.replace(/\.[^.]+$/,"")||"foto")+(i===undefined?"":"_"+(i+1))+"_editada.jpg";
+async function run(job){busy=true;buttons();let ready=null;
+ try{ready=await job()}catch{$("status").textContent="Não consegui processar. Tente com menos fotos."}
+ busy=false;buttons();return ready}
+let zipReady=null;
+async function save(file){try{await dl.save(file);$("status").textContent="Salvo."}catch(e){$("status").textContent=e.code=="declined"?"Download cancelado.":"Não consegui salvar. Tente de novo ou abra no navegador."}}
+$("one").onclick=async()=>{const it=list[cur];const b=await run(()=>exportBlob(it));if(b)save({filename:nameOf(it),data:b})};
+const PART=25;let part=0;
+const total=()=>Math.ceil(list.length/PART),partName=()=>total()>1?` parte ${part+1} de ${total()}`:"";
+$("all").onclick=async()=>{if(zipReady){try{await dl.save(zipReady)}catch(e){$("status").textContent=e.code=="declined"?"Download cancelado.":"Não consegui salvar. Tente de novo.";return}
+  zipReady=null;part++;if(part<total()){$("all").textContent="Preparar"+partName();$("status").textContent="Parte salva."}else{stale();$("status").textContent="Tudo salvo."}return}
+ const b=await run(async()=>{const z=new JSZip(),from=part*PART,to=Math.min(list.length,from+PART);for(let i=from;i<to;i++){$("status").textContent=`Processando ${i+1} de ${list.length}…`;await new Promise(r=>setTimeout(r,30));z.file(nameOf(list[i],i),await exportBlob(list[i]))}return z.generateAsync({type:"blob"})});
+ if(b){zipReady={filename:`fotos_editadas_${part+1}.zip`,data:b};$("all").textContent="Salvar"+(partName()||" o .zip");$("status").textContent="Pronto. Toque em salvar."}};
+const stale=()=>{zipReady=null;part=0;$("all").textContent="Baixar todas (.zip)"};
+document.addEventListener("input",stale);document.addEventListener("change",stale);
+$("presets").addEventListener("click",stale);$("reset").addEventListener("click",stale);
+</script>
+</body>
+</html>
