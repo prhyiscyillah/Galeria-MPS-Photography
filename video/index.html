@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="Vídeos MPS">
+<title>Montador de Vídeos — MPS Photography</title>
+<style>
+  :root{--bg:#1b1811;--card:#24201a;--text:#f2ecdd;--muted:#b7ac93;--gold:#dcbb77;--border:#3c3527}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,'Segoe UI',Roboto,sans-serif;line-height:1.5;padding:20px 14px 60px}
+  .wrap{max-width:520px;margin:0 auto}
+  h1{font-family:Georgia,serif;color:var(--gold);text-align:center;font-size:1.5rem;margin:0 0 2px}
+  .sub{text-align:center;color:var(--muted);font-size:.85rem;margin:0 0 16px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px}
+  label{display:block;font-weight:600;font-size:.85rem;margin:14px 0 5px}
+  label:first-child{margin-top:0}
+  input,select{width:100%;padding:11px;border-radius:9px;border:1px solid var(--border);background:#1b1811;color:var(--text);font-size:16px}
+  button{width:100%;padding:13px;border:0;border-radius:10px;background:var(--gold);color:#1b1811;font-weight:700;font-size:1rem;margin-top:12px}
+  button.sec{background:transparent;color:var(--gold);border:1.5px solid var(--gold)}
+  button:disabled{opacity:.5}
+  .hint{font-size:.76rem;color:var(--muted);margin:5px 0 0}
+  canvas,video.out{width:100%;border-radius:10px;background:#000;display:block}
+  .hidden{display:none}
+  #status{text-align:center;color:var(--gold);font-size:.9rem;margin:10px 0 0}
+  #pool{position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none}
+  a{color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Montador de Vídeos</h1>
+  <p class="sub">MPS Photography</p>
+
+  <div class="card">
+    <label>Vídeos e fotos (na ordem em que escolher)</label>
+    <input type="file" id="files" accept="video/*,image/*" multiple>
+    <p class="hint">Ideal: 4 a 8 takes curtos. Com um vídeo só, o app corta em plano aberto e closes.</p>
+    <label>Formato</label>
+    <select id="fmt">
+      <option value="capa">Capa da galeria (4:5, sem texto)</option>
+      <option value="reels">Reels / Stories (9:16, com título)</option>
+    </select>
+    <label>Música</label>
+    <select id="music">
+      <option value="delicada">Delicada — gestante, infantil</option>
+      <option value="alegre">Alegre — aniversário, festa</option>
+      <option value="romantica">Romântica — casal, casamento</option>
+      <option value="nenhuma">Sem música</option>
+    </select>
+    <button type="button" class="sec" id="ouvir">▶ Ouvir a música</button>
+    <label>Título (aparece no Reels)</label>
+    <input id="titulo" placeholder="Ex: Anya Vitória">
+    <label>Frase menor</label>
+    <input id="frase" placeholder="Ex: primeiro aninho">
+    <label>Duração de cada cena</label>
+    <select id="dur"><option value="2.5">Curta (2,5 s)</option><option value="3.2" selected>Média (3,2 s)</option><option value="4.5">Longa (4,5 s)</option></select>
+    <label>Ritmo</label>
+    <select id="speed"><option value="0.6" selected>Câmera lenta suave</option><option value="1">Normal</option></select>
+    <button type="button" id="montar">🎬 Montar vídeo</button>
+    <p id="status"></p>
+  </div>
+
+  <div class="card hidden" id="stage">
+    <canvas id="cv"></canvas>
+    <p class="hint">Deixe esta tela aberta até terminar.</p>
+  </div>
+
+  <div class="card hidden" id="result">
+    <video class="out" id="out" controls playsinline></video>
+    <button type="button" id="salvar">📲 Salvar no celular</button>
+    <button type="button" id="enviar">☁️ Enviar para a entrega (Cloudinary)</button>
+    <div id="link" class="hidden">
+      <label>Link do vídeo</label>
+      <input id="url" readonly>
+      <button type="button" class="sec" id="copiar">Copiar link</button>
+      <button type="button" id="usar">Criar galeria com este vídeo</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Configurar o envio (só uma vez)</summary>
+      <p class="hint">No Cloudinary: Settings → Upload → Upload presets → Add upload preset → Signing mode: <b>Unsigned</b> → Save. Copie o nome do preset e cole abaixo. Ele fica salvo só neste celular.</p>
+      <label>Cloud name</label><input id="cloud" value="gy6qwt92">
+      <label>Nome do preset</label><input id="preset" autocapitalize="off" autocorrect="off">
+    </details>
+  </div>
+  <p class="sub"><a href="../">← Voltar à galeria de entrega</a></p>
+</div>
+<div id="pool"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const status=t=>$('status').textContent=t;
+for(const k of ['cloud','preset']){
+  try{const v=localStorage.getItem('mps_'+k); if(v)$(k).value=v;}catch(e){}
+  $(k).addEventListener('input',()=>{try{localStorage.setItem('mps_'+k,$(k).value.trim())}catch(e){}});
+}
+
+/* ---------- Músicas originais, geradas no próprio aparelho ---------- */
+const MUSICAS={
+  delicada:{bpm:72,acordes:[[48,55,60,64],[45,52,57,60],[41,48,53,57],[43,50,55,59]],
+    arp:[0,1,2,3,2,1,2,1],passo:.5,melodia:[[0,76],[2,79],[4,76],[5.5,72],[8,77],[10,81],[11,79],[12,79],[14,74],[15,71]],
+    som:{h:[1,.35,.12,.05],ataque:.012,queda:1.6,cauda:3}},
+  alegre:{bpm:112,acordes:[[48,55,60,64],[41,53,57,60],[43,55,59,62],[48,55,60,64]],
+    arp:[0,2,3,2,1,2,3,2],passo:.5,melodia:[[0,76],[.5,79],[1,84],[2,79],[3,76],[4,77],[4.5,81],[5,84],[6,81],[8,79],[8.5,83],[9,86],[10,83],[11,79],[12,84],[13,79],[14,84]],
+    som:{h:[1,0,.28,0,.06],ataque:.004,queda:5,cauda:1},batida:true},
+  romantica:{bpm:64,acordes:[[41,53,60,69],[43,55,62,71],[40,52,59,67],[45,57,64,72]],
+    arp:[0,1,2,3,2,3,1,2],passo:.5,melodia:[[0,81],[3,79],[4,83],[7,81],[8,79],[11,76],[12,84],[14,83]],
+    som:{h:[1,.25,.08],ataque:.03,queda:1.1,cauda:3.5},cordas:true}
+};
+async function gerarMusica(nome,seg){
+  const m=MUSICAS[nome]; if(!m) return null;
+  const sr=44100, ctx=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(2,Math.ceil(sr*seg),sr);
+  const master=ctx.createGain(); master.connect(ctx.destination);
+  master.gain.setValueAtTime(.9,0); master.gain.setValueAtTime(.9,Math.max(0,seg-1.6)); master.gain.linearRampToValueAtTime(0,seg);
+  const rev=ctx.createConvolver(), ir=ctx.createBuffer(2,sr*2,sr);
+  for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3.5);}
+  rev.buffer=ir; const wet=ctx.createGain(); wet.gain.value=.35; rev.connect(wet); wet.connect(master);
+  const imag=new Float32Array([0,...m.som.h]), onda=ctx.createPeriodicWave(new Float32Array(imag.length),imag);
+  function nota(t,midi,vol,dur,ataque,queda,w){
+    if(t>=seg)return;
+    const o=ctx.createOscillator(), g=ctx.createGain();
+    o.setPeriodicWave(w||onda); o.frequency.value=440*Math.pow(2,(midi-69)/12);
+    g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vol,t+ataque);
+    g.gain.setTargetAtTime(0,t+ataque,1/queda);
+    o.connect(g); g.connect(master); g.connect(rev); o.start(t); o.stop(Math.min(seg,t+dur));
+  }
+  function chute(t){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(45,t+.15);
+    g.gain.setValueAtTime(.22,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(g);g.connect(master);o.start(t);o.stop(t+.25);}
+  const b=60/m.bpm;
+  for(let ini=.15;ini<seg-1;ini+=16*b){
+    m.acordes.forEach((ac,k)=>{
+      const t=ini+k*4*b;
+      m.arp.forEach((n,j)=>nota(t+j*m.passo*b,ac[n],j?.07:.11,m.som.cauda,m.som.ataque,m.som.queda));
+      if(m.cordas) ac.slice(1).forEach(n=>nota(t,n,.028,4*b+.8,.7,.15));
+      if(m.batida) for(let j=0;j<4;j+=2) if(t+j*b<seg-1.5) chute(t+j*b);
+    });
+    m.melodia.forEach(([q,n])=>nota(ini+q*b,n,.13,m.som.cauda+.5,m.som.ataque,m.som.queda*.8));
+  }
+  return ctx.startRendering();
+}
+let previa=null;
+function pararPrevia(){if(previa){previa.close();previa=null;$('ouvir').textContent='▶ Ouvir a música';}}
+$('ouvir').onclick=async()=>{
+  if(previa){pararPrevia();return;}
+  const nome=$('music').value; if(!MUSICAS[nome])return;
+  const ac=new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); previa=ac;
+  $('ouvir').textContent='■ Parar';
+  const buf=await gerarMusica(nome,12); if(previa!==ac)return;
+  const s=ac.createBufferSource(); s.buffer=buf; s.connect(ac.destination); s.onended=()=>{if(previa===ac)pararPrevia()}; s.start();
+};
+$('music').onchange=pararPrevia;
+
+/* ---------- Mídias ---------- */
+const espera=(el,ev,ms=15000)=>new Promise((ok,erro)=>{
+  const t=setTimeout(()=>erro(new Error('o arquivo demorou para abrir')),ms);
+  el.addEventListener(ev,()=>{clearTimeout(t);ok()},{once:true});
+  el.addEventListener('error',()=>{clearTimeout(t);erro(new Error('não consegui abrir um dos arquivos'))},{once:true});
+});
+async function carregar(file){
+  const url=URL.createObjectURL(file);
+  if(file.type.startsWith('image/')){const i=new Image();const p=espera(i,'load');i.src=url;await p;return {el:i,foto:true,w:i.naturalWidth,h:i.naturalHeight};}
+  const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto'; $('pool').appendChild(v);
+  const p=espera(v,'loadeddata'); v.src=url; v.load(); v.play().then(()=>v.pause()).catch(()=>{}); await p;
+  return {el:v,w:v.videoWidth,h:v.videoHeight,d:v.duration};
+}
+function planejar(midias,dur,vel){
+  let cenas=[];
+  if(midias.length===1&&!midias[0].foto){
+    // Um vídeo só: vira plano aberto, médio, close e fechamento
+    const m=midias[0], n=Math.max(2,Math.min(5,Math.floor(m.d/(dur*vel))||2)), trecho=Math.min(dur*vel,m.d/n);
+    const zooms=[[1,1.07],[1.18,1.25],[1.5,1.62],[1.3,1.22],[1.08,1]];
+    for(let i=0;i<n;i++) cenas.push({m,ini:i*(m.d-trecho)/(n-1),dur:trecho/vel,vel,z:zooms[i],fy:i===2?.32:.45});
+  }else{
+    midias.forEach((m,i)=>{
+      const z=i%2?[1.1,1]:[1,1.1];
+      if(m.foto) cenas.push({m,dur,z,fy:.45});
+      else{const d=Math.min(dur,m.d/vel); cenas.push({m,ini:Math.max(0,(m.d-d*vel)/2),dur:d,vel,z,fy:.45});}
+    });
+  }
+  const XF=.5; let t=0;
+  cenas.forEach(c=>{c.t0=t;t+=c.dur-XF;});
+  return {cenas,total:t+XF,XF};
+}
+
+/* ---------- Desenho ---------- */
+function desenhar(g,W,H,c,u,alpha){
+  const m=c.m, z=c.z[0]+(c.z[1]-c.z[0])*u, e=Math.max(W/m.w,H/m.h)*z, w=m.w*e, h=m.h*e;
+  g.globalAlpha=alpha; g.drawImage(m.el,(W-w)/2,(H-h)*c.fy,w,h); g.globalAlpha=1;
+}
+function acabamento(g,W,H){
+  g.globalCompositeOperation='soft-light'; g.fillStyle='rgba(255,196,130,.28)'; g.fillRect(0,0,W,H);
+  g.globalCompositeOperation='source-over';
+  const r=g.createRadialGradient(W/2,H*.46,W*.45,W/2,H*.46,H*.75);
+  r.addColorStop(0,'rgba(0,0,0,0)'); r.addColorStop(1,'rgba(0,0,0,.42)'); g.fillStyle=r; g.fillRect(0,0,W,H);
+}
+function texto(g,W,H,t,total,titulo,frase){
+  const a=Math.max(Math.min((t-.5)/.7,(3.2-t)/.6),Math.min((t-(total-3))/.8,(total-.5-t)/.6));
+  if(a<=0)return;
+  g.globalAlpha=Math.min(1,a);
+  const f=g.createLinearGradient(0,H*.64,0,H); f.addColorStop(0,'rgba(0,0,0,0)'); f.addColorStop(.8,'rgba(0,0,0,.65)');
+  g.fillStyle=f; g.fillRect(0,H*.64,W,H*.36);
+  g.textAlign='center'; g.fillStyle='#fffcf6';
+  let s=W*.085; const T=titulo.toUpperCase();
+  do{g.font=s+'px Georgia,serif';s-=2}while(g.measureText(T).width>W*.88&&s>16);
+  g.fillText(T,W/2,H*.83);
+  if(titulo){g.fillStyle='#dec48c';g.fillRect(W/2-W*.055,H*.85,W*.11,2);}
+  g.fillStyle='#fffcf6'; g.font='italic '+W*.042+'px Georgia,serif'; g.fillText(frase,W/2,H*.89,W*.9);
+  g.font=W*.022+'px Georgia,serif'; g.fillText('M P S   P H O T O G R A P H Y',W/2,H*.95);
+  g.globalAlpha=1;
+}
+async function posicionar(c){
+  const v=c.m.el; v.pause();
+  if(Math.abs(v.currentTime-c.ini)>.05){const p=espera(v,'seeked',8000);v.currentTime=c.ini;await p;}
+  v.playbackRate=c.vel;
+}
+
+/* ---------- Montagem e gravação ---------- */
+let blobFinal=null;
+$('montar').onclick=async()=>{
+  const arquivos=[...$('files').files];
+  if(!arquivos.length){status('Escolha pelo menos um vídeo ou foto.');return;}
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){status('Este navegador não grava vídeo. Atualize o iOS ou use o Chrome.');return;}
+  pararPrevia(); $('montar').disabled=true; $('result').classList.add('hidden'); $('link').classList.add('hidden');
+  const ac=new (window.AudioContext||window.webkitAudioContext)(); ac.resume();
+  let trava=null, rec=null, interrompido=false;
+  const saiu=()=>{if(document.hidden)interrompido=true};
+  document.addEventListener('visibilitychange',saiu);
+  try{
+    status('Abrindo os arquivos...'); $('pool').innerHTML='';
+    const midias=await Promise.all(arquivos.map(carregar));
+    const vel=+$('speed').value, plano=planejar(midias,+$('dur').value,vel), {cenas,total,XF}=plano;
+    const reels=$('fmt').value==='reels', cv=$('cv'); cv.width=720; cv.height=reels?1280:900;
+    const W=cv.width,H=cv.height,g=cv.getContext('2d');
+    const titulo=$('titulo').value.trim(), frase=$('frase').value.trim();
+    status('Preparando a música...');
+    const musica=await gerarMusica($('music').value,total);
+    // Quando é o mesmo vídeo em várias cenas, cada uma ganha sua própria cópia (para a transição)
+    if(midias.length===1&&!midias[0].foto){
+      const copia=await carregar(arquivos[0]);
+      cenas.forEach((c,i)=>{if(i%2)c.m=copia;});
+    }
+    if(!cenas[0].m.foto) await posicionar(cenas[0]);
+    desenhar(g,W,H,cenas[0],0,1);
+    $('stage').classList.remove('hidden'); cv.scrollIntoView({behavior:'smooth'});
+    try{trava=await navigator.wakeLock.request('screen')}catch(e){}
+    const stream=cv.captureStream(30); let fonte=null;
+    if(musica){const dest=ac.createMediaStreamDestination();fonte=ac.createBufferSource();fonte.buffer=musica;fonte.connect(dest);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}
+    const tipo=['video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+    rec=new MediaRecorder(stream,{mimeType:tipo,videoBitsPerSecond:6000000});
+    const partes=[]; rec.ondataavailable=e=>e.data.size&&partes.push(e.data);
+    const fim=new Promise(ok=>rec.onstop=ok);
+    rec.start(1000); if(fonte)fonte.start();
+    const t0=performance.now(), tocando=new Set(), preparado=new Set([0]);
+    await new Promise((ok,erro)=>{
+      const quadro=()=>{
+        if(interrompido){erro(new Error('a tela foi fechada no meio. Toque em Montar de novo'));return;}
+        const t=(performance.now()-t0)/1000;
+        g.fillStyle='#000'; g.fillRect(0,0,W,H);
+        cenas.forEach((c,i)=>{
+          const l=t-c.t0;
+          if(!c.m.foto&&!preparado.has(i)&&l>-1.5&&(i<2||t>cenas[i-2].t0+cenas[i-2].dur)){preparado.add(i);posicionar(c).catch(()=>{});}
+          if(l<0||l>c.dur){if(l>c.dur&&tocando.has(i)){tocando.delete(i);c.m.el.pause();}return;}
+          if(!c.m.foto&&!tocando.has(i)){tocando.add(i);c.m.el.playbackRate=c.vel;c.m.el.play().catch(()=>{});}
+          desenhar(g,W,H,c,l/c.dur,i?Math.min(1,l/XF):1);
+        });
+        acabamento(g,W,H);
+        if(reels)texto(g,W,H,t,total,titulo,frase);
+        const escuro=1-Math.min(1,t/.6,(total-t)/.8);
+        if(escuro>0){g.fillStyle='rgba(0,0,0,'+Math.min(1,escuro)+')';g.fillRect(0,0,W,H);}
+        status('Montando... '+Math.min(100,Math.round(t/total*100))+'%');
+        if(t<total)requestAnimationFrame(quadro);else ok();
+      };
+      requestAnimationFrame(quadro);
+    });
+    rec.stop(); await fim;
+    blobFinal=new Blob(partes,{type:tipo.split(';')[0]});
+    $('out').src=URL.createObjectURL(blobFinal);
+    $('stage').classList.add('hidden'); $('result').classList.remove('hidden');
+    $('result').scrollIntoView({behavior:'smooth'}); status('Pronto! ✅');
+  }catch(e){
+    if(rec&&rec.state!=='inactive')rec.stop();
+    $('stage').classList.add('hidden'); status('Não deu certo: '+e.message+'.');
+  }finally{
+    document.removeEventListener('visibilitychange',saiu);
+    $('pool').querySelectorAll('video').forEach(v=>v.pause());
+    if(trava)trava.release().catch(()=>{}); ac.close(); $('montar').disabled=false;
+  }
+};
+const nomeArquivo=()=>'MPS-video.'+(blobFinal.type.includes('mp4')?'mp4':'webm');
+$('salvar').onclick=async()=>{
+  const f=new File([blobFinal],nomeArquivo(),{type:blobFinal.type});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
+  const a=document.createElement('a');a.href=$('out').src;a.download=f.name;a.click();
+};
+$('enviar').onclick=async()=>{
+  const cloud=$('cloud').value.trim(), preset=$('preset').value.trim();
+  if(!cloud||!preset){document.querySelector('details').open=true;$('preset').scrollIntoView({behavior:'smooth'});status('Configure o envio uma vez (nome do preset).');return;}
+  $('enviar').disabled=true; $('enviar').textContent='Enviando...';
+  try{
+    const f=new FormData(); f.append('file',blobFinal,nomeArquivo()); f.append('upload_preset',preset);
+    const r=await fetch('https://api.cloudinary.com/v1_1/'+encodeURIComponent(cloud)+'/video/upload',{method:'POST',body:f});
+    const j=await r.json(); if(!r.ok)throw new Error(j.error?j.error.message:r.status);
+    $('url').value=j.secure_url.replace(/\.(webm|mov)$/,'.mp4'); $('link').classList.remove('hidden');
+    $('enviar').textContent='✅ Enviado';
+  }catch(e){alert('Não foi possível enviar: '+e.message);$('enviar').textContent='☁️ Enviar para a entrega (Cloudinary)';}
+  $('enviar').disabled=false;
+};
+$('copiar').onclick=()=>{$('url').select();navigator.clipboard.writeText($('url').value).then(()=>$('copiar').textContent='Copiado ✅')};
+$('usar').onclick=()=>location.href='../?video='+encodeURIComponent($('url').value);
+</script>
+</body>
+</html>

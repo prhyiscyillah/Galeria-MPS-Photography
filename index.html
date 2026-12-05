@@ -438,6 +438,8 @@ function renderBuilder() {
       <input type="text" id="f_video" placeholder="https://res.cloudinary.com/.../video.mp4">
       <p class="hint">Aparece no topo da galeria. Melhor opção: <b>Cloudinary</b>, colando o link direto ou o código do botão <b>Embed</b> (roda sozinho, sem som). Também aceita YouTube e Google Drive (o Drive não inicia sozinho). Vazio = capa normal.</p>
 
+      <p class="hint"><a href="video/" style="color:var(--gold);font-weight:700;">🎬 Montar um vídeo de capa</a></p>
+
       <label>Links das fotos (um por linha)</label>
       <textarea id="f_fotos" placeholder="https://i.ibb.co/xxxx/foto1.jpg&#10;https://drive.google.com/file/d/xxxx/view&#10;https://i.ibb.co/yyyy/foto2.jpg"></textarea>
       <p class="hint">Links do Google Drive são convertidos automaticamente, mas o Drive às vezes bloqueia exibição direta em muitas fotos — <b>ImgBB costuma ser mais confiável</b> pra esse tipo de galeria. Cada linha = 1 foto.</p>
@@ -478,6 +480,7 @@ function renderBuilder() {
       </div>
     </div>
   `;
+  document.getElementById('f_video').value = params.get('video') || '';
 }
 
 function parseFotosTextarea() {
