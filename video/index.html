@@ -48,7 +48,8 @@
       <option value="romantica">Romântica — casal, casamento</option>
       <option value="nenhuma">Sem música</option>
     </select>
-    <button type="button" class="sec" id="ouvir">▶ Ouvir a música</button>
+    <audio id="tocador" controls playsinline style="width:100%;margin-top:10px"></audio>
+    <p class="hint" id="musHint">Toque no ▶ para ouvir.</p>
     <label>Título (aparece no Reels)</label>
     <input id="titulo" placeholder="Ex: Anya Vitória">
     <label>Frase menor</label>
@@ -141,17 +142,32 @@ async function gerarMusica(nome,seg){
   }
   return ctx.startRendering();
 }
-let previa=null;
-function pararPrevia(){if(previa){previa.close();previa=null;$('ouvir').textContent='▶ Ouvir a música';}}
-$('ouvir').onclick=async()=>{
-  if(previa){pararPrevia();return;}
-  const nome=$('music').value; if(!MUSICAS[nome])return;
-  const ac=new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); previa=ac;
-  $('ouvir').textContent='■ Parar';
-  const buf=await gerarMusica(nome,12); if(previa!==ac)return;
-  const s=ac.createBufferSource(); s.buffer=buf; s.connect(ac.destination); s.onended=()=>{if(previa===ac)pararPrevia()}; s.start();
-};
-$('music').onchange=pararPrevia;
+// Prévia num tocador comum: assim o iPhone toca mesmo com a chave no silencioso.
+function paraWav(buf){
+  const n=buf.length, sr=buf.sampleRate, v=new DataView(new ArrayBuffer(44+n*4));
+  const txt=(p,t)=>{for(let i=0;i<t.length;i++)v.setUint8(p+i,t.charCodeAt(i))};
+  txt(0,'RIFF');v.setUint32(4,36+n*4,true);txt(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);
+  v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);txt(36,'data');v.setUint32(40,n*4,true);
+  const c=[buf.getChannelData(0),buf.getChannelData(1)]; let pico=.01;
+  for(const d of c)for(let i=0;i<n;i++)pico=Math.max(pico,Math.abs(d[i]));
+  for(let i=0;i<n;i++)for(let k=0;k<2;k++)v.setInt16(44+i*4+k*2,c[k][i]/pico*29000,true);
+  return new Blob([v],{type:'audio/wav'});
+}
+let pedido=0;
+function pararPrevia(){$('tocador').pause();}
+async function prepararPrevia(){
+  const meu=++pedido, nome=$('music').value, t=$('tocador'); t.pause();
+  const tem=!!MUSICAS[nome]; t.classList.toggle('hidden',!tem); $('musHint').classList.toggle('hidden',!tem);
+  if(!tem)return;
+  $('musHint').textContent='Preparando a música...';
+  try{
+    const buf=await gerarMusica(nome,14); if(meu!==pedido)return;
+    if(t.src)URL.revokeObjectURL(t.src);
+    t.src=URL.createObjectURL(paraWav(buf)); $('musHint').textContent='Toque no ▶ para ouvir.';
+  }catch(e){$('musHint').textContent='Não consegui preparar a música: '+e.message;}
+}
+$('music').onchange=prepararPrevia;
+prepararPrevia();
 
 /* ---------- Mídias ---------- */
 const espera=(el,ev,ms=15000)=>new Promise((ok,erro)=>{
@@ -161,9 +177,21 @@ const espera=(el,ev,ms=15000)=>new Promise((ok,erro)=>{
 });
 async function carregar(file){
   const url=URL.createObjectURL(file);
-  if(file.type.startsWith('image/')){const i=new Image();const p=espera(i,'load');i.src=url;await p;return {el:i,foto:true,w:i.naturalWidth,h:i.naturalHeight};}
-  const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto'; $('pool').appendChild(v);
-  const p=espera(v,'loadeddata'); v.src=url; v.load(); v.play().then(()=>v.pause()).catch(()=>{}); await p;
+  const foto=file.type.startsWith('image/')||/\.(jpe?g|png|heic|heif|webp)$/i.test(file.name);
+  if(foto){const i=new Image();const p=espera(i,'load');i.src=url;await p;return {el:i,foto:true,w:i.naturalWidth,h:i.naturalHeight};}
+  const v=document.createElement('video');
+  v.muted=true; v.defaultMuted=true; v.playsInline=true; v.setAttribute('muted',''); v.setAttribute('playsinline',''); v.preload='auto';
+  $('pool').appendChild(v); v.src=url; v.load();
+  // O iPhone só carrega a imagem do vídeo depois de um "play"; vídeo do iCloud pode demorar.
+  const limite=Date.now()+45000; let tocou=false;
+  while(!(v.readyState>=2&&v.videoWidth)){
+    if(v.error)throw new Error('o vídeo não abriu (erro '+v.error.code+')');
+    if(Date.now()>limite)throw new Error('o vídeo demorou demais para abrir');
+    if(v.readyState>=1&&!tocou){tocou=true;v.play().then(()=>v.pause()).catch(()=>{tocou=false});}
+    else if(!tocou)v.play().then(()=>{tocou=true;v.pause()}).catch(()=>{});
+    await new Promise(ok=>setTimeout(ok,250));
+  }
+  v.pause();
   return {el:v,w:v.videoWidth,h:v.videoHeight,d:v.duration};
 }
 function planejar(midias,dur,vel){
@@ -230,7 +258,13 @@ $('montar').onclick=async()=>{
   document.addEventListener('visibilitychange',saiu);
   try{
     status('Abrindo os arquivos...'); $('pool').innerHTML='';
-    const midias=await Promise.all(arquivos.map(carregar));
+    const midias=[], bons=[], falhas=[];
+    for(const [i,f] of arquivos.entries()){ // um de cada vez, para não sobrecarregar o celular
+      status('Abrindo arquivo '+(i+1)+' de '+arquivos.length+'...');
+      try{midias.push(await carregar(f));bons.push(f);}
+      catch(e){falhas.push(f.name+': '+e.message);}
+    }
+    if(!midias.length)throw new Error(falhas.join('; '));
     const vel=+$('speed').value, plano=planejar(midias,+$('dur').value,vel), {cenas,total,XF}=plano;
     const reels=$('fmt').value==='reels', cv=$('cv'); cv.width=720; cv.height=reels?1280:900;
     const W=cv.width,H=cv.height,g=cv.getContext('2d');
@@ -239,7 +273,7 @@ $('montar').onclick=async()=>{
     const musica=await gerarMusica($('music').value,total);
     // Quando é o mesmo vídeo em várias cenas, cada uma ganha sua própria cópia (para a transição)
     if(midias.length===1&&!midias[0].foto){
-      const copia=await carregar(arquivos[0]);
+      const copia=await carregar(bons[0]);
       cenas.forEach((c,i)=>{if(i%2)c.m=copia;});
     }
     if(!cenas[0].m.foto) await posicionar(cenas[0]);
@@ -279,7 +313,7 @@ $('montar').onclick=async()=>{
     blobFinal=new Blob(partes,{type:tipo.split(';')[0]});
     $('out').src=URL.createObjectURL(blobFinal);
     $('stage').classList.add('hidden'); $('result').classList.remove('hidden');
-    $('result').scrollIntoView({behavior:'smooth'}); status('Pronto! ✅');
+    $('result').scrollIntoView({behavior:'smooth'}); status('Pronto! ✅'+(falhas.length?' Ficaram de fora: '+falhas.join('; '):''));
   }catch(e){
     if(rec&&rec.state!=='inactive')rec.stop();
     $('stage').classList.add('hidden'); status('Não deu certo: '+e.message+'.');
