@@ -35,7 +35,7 @@
   <div class="card">
     <label>Vídeos e fotos (na ordem em que escolher)</label>
     <input type="file" id="files" accept="video/*,image/*" multiple>
-    <p class="hint">Ideal: 4 a 8 takes curtos. Com um vídeo só, o app corta em plano aberto e closes.</p>
+    <p class="hint">Ideal: 4 a 8 takes curtos. As fotos aparecem inteiras, sem zoom. Com um vídeo só, o app corta em plano aberto e closes.</p>
     <label>Formato</label>
     <select id="fmt">
       <option value="capa">Capa da galeria (4:5, sem texto)</option>
@@ -46,6 +46,11 @@
       <option value="delicada">Delicada — gestante, infantil</option>
       <option value="alegre">Alegre — aniversário, festa</option>
       <option value="romantica">Romântica — casal, casamento</option>
+      <option value="infantil">Caixinha de música — bebê, criança</option>
+      <option value="parabens">Parabéns — aniversário</option>
+      <option value="violao">Violão leve — ensaio externo, família</option>
+      <option value="festa">Festa animada — 15 anos, comemoração</option>
+      <option value="emocionante">Emocionante — casamento, homenagem</option>
       <option value="nenhuma">Sem música</option>
     </select>
     <audio id="tocador" controls playsinline style="width:100%;margin-top:10px"></audio>
@@ -109,7 +114,24 @@ const MUSICAS={
     som:{h:[1,0,.28,0,.06],ataque:.004,queda:5,cauda:1},batida:true},
   romantica:{bpm:64,acordes:[[41,53,60,69],[43,55,62,71],[40,52,59,67],[45,57,64,72]],
     arp:[0,1,2,3,2,3,1,2],passo:.5,melodia:[[0,81],[3,79],[4,83],[7,81],[8,79],[11,76],[12,84],[14,83]],
-    som:{h:[1,.25,.08],ataque:.03,queda:1.1,cauda:3.5},cordas:true}
+    som:{h:[1,.25,.08],ataque:.03,queda:1.1,cauda:3.5},cordas:true},
+  infantil:{bpm:92,acordes:[[60,67,72,76],[65,69,72,77],[62,67,71,74],[60,67,72,76]],
+    arp:[0,1,2,1,3,1,2,1],passo:.5,melodia:[[0,88],[1,84],[2,91],[4,89],[5,93],[6,89],[8,86],[9,83],[10,91],[12,88],[14,84]],
+    som:{h:[1,.15,.2,0,.07],ataque:.003,queda:3,cauda:2}},
+  parabens:{bpm:108,compasso:3,entrada:1,
+    acordes:[[48,55,60,64],[43,55,59,62],[43,55,59,62],[48,55,60,64],[48,55,58,64],[41,57,60,65],[48,55,60,64],[48,55,60,64]],
+    arp:[0,2,3,2,1,2],passo:.5,
+    melodia:[[0,79],[.75,79],[1,81],[2,79],[3,84],[4,83],[6,79],[6.75,79],[7,81],[8,79],[9,86],[10,84],[12,79],[12.75,79],[13,91],[14,88],[15,84],[16,83],[17,81],[18,89],[18.75,89],[19,88],[20,84],[21,86],[22,84]],
+    som:{h:[1,.25,.15,0,.05],ataque:.005,queda:2.6,cauda:2}},
+  violao:{bpm:96,acordes:[[43,55,59,62],[40,55,59,64],[48,55,60,64],[38,54,57,62]],
+    arp:[0,1,2,3,0,2,3,2],passo:.5,melodia:[[0,74],[3,71],[4,76],[7,74],[8,72],[10,76],[11,79],[12,78],[14,74]],
+    som:{h:[1,.5,.33,.2,.12,.08],ataque:.002,queda:3.2,cauda:1.8}},
+  festa:{bpm:124,acordes:[[45,57,60,64],[41,57,60,65],[48,55,60,64],[43,55,59,62]],
+    arp:[0,3,1,3,2,3,1,3],passo:.5,melodia:[[0,81],[.75,84],[1.5,88],[3,84],[4,81],[4.75,84],[5.5,89],[7,84],[8,88],[8.75,91],[9.5,88],[11,84],[12,86],[13,83],[14,79],[15,83]],
+    som:{h:[1,.5,.25,.12],ataque:.004,queda:6,cauda:.8},batida:4},
+  emocionante:{bpm:60,acordes:[[38,50,57,65],[46,53,58,65],[41,53,57,65],[48,55,60,64]],
+    arp:[0,1,2,3,1,2,3,2],passo:.5,melodia:[[0,74],[2,77],[3,81],[4,82],[7,77],[8,81],[10,84],[12,79],[14,76],[15,79]],
+    som:{h:[1,.35,.12,.05],ataque:.015,queda:1.2,cauda:3.5},cordas:true}
 };
 async function gerarMusica(nome,seg){
   const m=MUSICAS[nome]; if(!m) return null;
@@ -131,12 +153,13 @@ async function gerarMusica(nome,seg){
   function chute(t){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(45,t+.15);
     g.gain.setValueAtTime(.22,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(g);g.connect(master);o.start(t);o.stop(t+.25);}
   const b=60/m.bpm;
-  for(let ini=.15;ini<seg-1;ini+=16*b){
+  const comp=m.compasso||4, entrada=m.entrada||0, ciclo=comp*m.acordes.length;
+  for(let ini=.15;ini<seg-1;ini+=ciclo*b){
     m.acordes.forEach((ac,k)=>{
-      const t=ini+k*4*b;
+      const t=ini+(entrada+k*comp)*b;
       m.arp.forEach((n,j)=>nota(t+j*m.passo*b,ac[n],j?.07:.11,m.som.cauda,m.som.ataque,m.som.queda));
-      if(m.cordas) ac.slice(1).forEach(n=>nota(t,n,.028,4*b+.8,.7,.15));
-      if(m.batida) for(let j=0;j<4;j+=2) if(t+j*b<seg-1.5) chute(t+j*b);
+      if(m.cordas) ac.slice(1).forEach(n=>nota(t,n,.028,comp*b+.8,.7,.15));
+      if(m.batida) for(let j=0;j<comp;j+=m.batida===4?1:2) if(t+j*b<seg-1.5) chute(t+j*b);
     });
     m.melodia.forEach(([q,n])=>nota(ini+q*b,n,.13,m.som.cauda+.5,m.som.ataque,m.som.queda*.8));
   }
@@ -196,16 +219,18 @@ async function carregar(file){
 }
 function planejar(midias,dur,vel){
   let cenas=[];
-  if(midias.length===1&&!midias[0].foto){
+  if(midias.length===1&&midias[0].foto){
+    cenas.push({m:midias[0],dur:Math.max(6,dur),z:[1,1],fy:.5,inteira:true});
+  }else if(midias.length===1){
     // Um vídeo só: vira plano aberto, médio, close e fechamento
     const m=midias[0], n=Math.max(2,Math.min(5,Math.floor(m.d/(dur*vel))||2)), trecho=Math.min(dur*vel,m.d/n);
     const zooms=[[1,1.07],[1.18,1.25],[1.5,1.62],[1.3,1.22],[1.08,1]];
     for(let i=0;i<n;i++) cenas.push({m,ini:i*(m.d-trecho)/(n-1),dur:trecho/vel,vel,z:zooms[i],fy:i===2?.32:.45});
   }else{
     midias.forEach((m,i)=>{
-      const z=i%2?[1.1,1]:[1,1.1];
-      if(m.foto) cenas.push({m,dur,z,fy:.45});
-      else{const d=Math.min(dur,m.d/vel); cenas.push({m,ini:Math.max(0,(m.d-d*vel)/2),dur:d,vel,z,fy:.45});}
+      const z=[1,1];
+      if(m.foto) cenas.push({m,dur,z,fy:.5,inteira:true});
+      else{const d=Math.min(dur,m.d/vel); cenas.push({m,ini:Math.max(0,(m.d-d*vel)/2),dur:d,vel,z,fy:.5,inteira:true});}
     });
   }
   const XF=.5; let t=0;
@@ -214,9 +239,24 @@ function planejar(midias,dur,vel){
 }
 
 /* ---------- Desenho ---------- */
+const mini=document.createElement('canvas'), mg=mini.getContext('2d');
+const camada=document.createElement('canvas'), lg=camada.getContext('2d');
 function desenhar(g,W,H,c,u,alpha){
-  const m=c.m, z=c.z[0]+(c.z[1]-c.z[0])*u, e=Math.max(W/m.w,H/m.h)*z, w=m.w*e, h=m.h*e;
-  g.globalAlpha=alpha; g.drawImage(m.el,(W-w)/2,(H-h)*c.fy,w,h); g.globalAlpha=1;
+  const m=c.m;
+  if(!c.inteira){
+    const z=c.z[0]+(c.z[1]-c.z[0])*u, e=Math.max(W/m.w,H/m.h)*z, w=m.w*e, h=m.h*e;
+    g.globalAlpha=alpha; g.drawImage(m.el,(W-w)/2,(H-h)*c.fy,w,h); g.globalAlpha=1; return;
+  }
+  // Imagem inteira, sem cortar: o espaço que sobra vira um fundo desfocado
+  if(camada.width!==W||camada.height!==H){camada.width=W;camada.height=H;}
+  mini.width=24; mini.height=Math.round(24*H/W);
+  const f=Math.max(mini.width/m.w,mini.height/m.h);
+  mg.drawImage(m.el,(mini.width-m.w*f)/2,(mini.height-m.h*f)/2,m.w*f,m.h*f);
+  lg.imageSmoothingQuality='high'; lg.drawImage(mini,0,0,W,H);
+  lg.fillStyle='rgba(0,0,0,.35)'; lg.fillRect(0,0,W,H);
+  const e=Math.min(W/m.w,H/m.h), w=m.w*e, h=m.h*e;
+  lg.drawImage(m.el,(W-w)/2,(H-h)/2,w,h);
+  g.globalAlpha=alpha; g.drawImage(camada,0,0); g.globalAlpha=1;
 }
 function acabamento(g,W,H){
   g.globalCompositeOperation='soft-light'; g.fillStyle='rgba(255,196,130,.28)'; g.fillRect(0,0,W,H);
@@ -278,6 +318,8 @@ $('montar').onclick=async()=>{
     }
     if(!cenas[0].m.foto) await posicionar(cenas[0]);
     desenhar(g,W,H,cenas[0],0,1);
+    const primeiro=document.createElement('canvas'); primeiro.width=W; primeiro.height=H; primeiro.getContext('2d').drawImage(cv,0,0);
+    acabamento(g,W,H);
     $('stage').classList.remove('hidden'); cv.scrollIntoView({behavior:'smooth'});
     try{trava=await navigator.wakeLock.request('screen')}catch(e){}
     const stream=cv.captureStream(30); let fonte=null;
@@ -292,7 +334,7 @@ $('montar').onclick=async()=>{
       const quadro=()=>{
         if(interrompido){erro(new Error('a tela foi fechada no meio. Toque em Montar de novo'));return;}
         const t=(performance.now()-t0)/1000;
-        g.fillStyle='#000'; g.fillRect(0,0,W,H);
+        g.drawImage(primeiro,0,0);
         cenas.forEach((c,i)=>{
           const l=t-c.t0;
           if(!c.m.foto&&!preparado.has(i)&&l>-1.5&&(i<2||t>cenas[i-2].t0+cenas[i-2].dur)){preparado.add(i);posicionar(c).catch(()=>{});}
@@ -300,10 +342,10 @@ $('montar').onclick=async()=>{
           if(!c.m.foto&&!tocando.has(i)){tocando.add(i);c.m.el.playbackRate=c.vel;c.m.el.play().catch(()=>{});}
           desenhar(g,W,H,c,l/c.dur,i?Math.min(1,l/XF):1);
         });
+        const volta=Math.min(1,(t-(total-.8))/.75);
+        if(volta>0){g.globalAlpha=volta;g.drawImage(primeiro,0,0);g.globalAlpha=1;}
         acabamento(g,W,H);
         if(reels)texto(g,W,H,t,total,titulo,frase);
-        const escuro=1-Math.min(1,t/.6,(total-t)/.8);
-        if(escuro>0){g.fillStyle='rgba(0,0,0,'+Math.min(1,escuro)+')';g.fillRect(0,0,W,H);}
         status('Montando... '+Math.min(100,Math.round(t/total*100))+'%');
         if(t<total)requestAnimationFrame(quadro);else ok();
       };
