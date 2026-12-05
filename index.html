@@ -257,6 +257,14 @@ function convertToDirectImage(url) {
 // Reconhece o link do vídeo de capa: arquivo direto (Cloudinary, .mp4), YouTube ou Google Drive.
 function lerVideo(url) {
   url = (url || '').trim();
+  // Código "Embed" do Cloudinary (iframe ou link do player): monta o link direto do vídeo.
+  const emb = url.match(/https:\/\/player\.cloudinary\.com\/embed\/?\?[^"'\s<>]+/);
+  if (emb) {
+    const q = new URL(emb[0].replace(/&amp;/g, '&')).searchParams;
+    const nuvem = q.get('cloud_name'), id = q.get('public_id');
+    if (!nuvem || !id) return null;
+    url = `https://res.cloudinary.com/${encodeURIComponent(nuvem)}/video/upload/${id.split('/').map(encodeURIComponent).join('/')}.mp4`;
+  }
   if (!/^https:\/\//i.test(url)) return null;
   const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/))([\w-]{11})/);
   if (yt) return { tipo: 'youtube', wide: !/\/shorts\//.test(url),
@@ -428,7 +436,7 @@ function renderBuilder() {
 
       <label>Vídeo de capa (opcional)</label>
       <input type="text" id="f_video" placeholder="https://res.cloudinary.com/.../video.mp4">
-      <p class="hint">Aparece no topo da galeria. Melhor opção: link direto do <b>Cloudinary</b> (roda sozinho, sem som). Também aceita YouTube e Google Drive (o Drive não inicia sozinho). Vazio = capa normal.</p>
+      <p class="hint">Aparece no topo da galeria. Melhor opção: <b>Cloudinary</b>, colando o link direto ou o código do botão <b>Embed</b> (roda sozinho, sem som). Também aceita YouTube e Google Drive (o Drive não inicia sozinho). Vazio = capa normal.</p>
 
       <label>Links das fotos (um por linha)</label>
       <textarea id="f_fotos" placeholder="https://i.ibb.co/xxxx/foto1.jpg&#10;https://drive.google.com/file/d/xxxx/view&#10;https://i.ibb.co/yyyy/foto2.jpg"></textarea>
