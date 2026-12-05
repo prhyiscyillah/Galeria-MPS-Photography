@@ -88,6 +88,15 @@
     border:1px solid var(--border); position:relative; z-index:1; color:var(--text);
   }
 
+  .cover.has-video { padding:0 0 28px; }
+  .cover .video-box { position:relative; z-index:1; background:#000; line-height:0; aspect-ratio:4/5; max-height:75vh; width:100%; }
+  .cover .video-box.wide { aspect-ratio:16/9; }
+  .cover .video-box video, .cover .video-box iframe { position:absolute; inset:0; width:100%; height:100%; border:0; object-fit:cover; }
+  .cover .video-title { position:absolute; left:0; right:0; bottom:0; padding:48px 64px 16px; line-height:1.3; pointer-events:none; background:linear-gradient(transparent, rgba(10,8,4,.75)); }
+  .cover .video-title h2 { color:#fff; margin:0; text-shadow:0 2px 8px rgba(0,0,0,.5); }
+  .cover .video-box .sound-btn { position:absolute; right:10px; bottom:12px; z-index:2; width:42px; height:42px; padding:0; border-radius:50%; background:rgba(20,16,8,.65); color:#fff; font-size:1.1rem; line-height:1; }
+  .cover.has-video .video-body { padding:14px 24px 0; position:relative; z-index:1; }
+
   .grid { column-count: 2; column-gap: 6px; margin-top:14px; }
   @media (min-width:520px){ .grid { column-count: 3; } }
   .grid figure { margin:0 0 6px; break-inside:avoid; position:relative; border-radius:10px; overflow:hidden; background:var(--accent-bg); cursor:pointer; line-height:0; }
@@ -245,6 +254,57 @@ function convertToDirectImage(url) {
   return url;
 }
 
+// Reconhece o link do vídeo de capa: arquivo direto (Cloudinary, .mp4), YouTube ou Google Drive.
+function lerVideo(url) {
+  url = (url || '').trim();
+  if (!/^https:\/\//i.test(url)) return null;
+  const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/))([\w-]{11})/);
+  if (yt) return { tipo: 'youtube', wide: !/\/shorts\//.test(url),
+    src: `https://www.youtube.com/embed/${yt[1]}?autoplay=1&mute=1&loop=1&playlist=${yt[1]}&playsinline=1&rel=0` };
+  const drive = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]+)/);
+  if (drive) return { tipo: 'drive', wide: false, src: `https://drive.google.com/file/d/${drive[1]}/preview` };
+  if (/res\.cloudinary\.com\/[^?#]+\/video\/upload\//.test(url))
+    return { tipo: 'arquivo', src: url.replace(/\.(mov|m4v|avi|mkv|3gp)(?=$|\?)/i, '.mp4') };
+  if (/\.(mp4|webm|m4v|mov)(?=$|[?#])/i.test(url)) return { tipo: 'arquivo', src: url };
+  return null;
+}
+function htmlCapaVideo(v, titulo) {
+  if (v.tipo === 'arquivo') return `
+    <div class="video-box" id="videoBox">
+      <video id="capaVideo" src="${esc(v.src)}" autoplay muted loop playsinline preload="auto"></video>
+      <div class="video-title"><h2>${esc(titulo)}</h2></div>
+      <button type="button" class="sound-btn" id="somBtn" onclick="alternarSom()" aria-label="Ativar som">🔇</button>
+    </div>`;
+  return `
+    <div class="video-box${v.wide ? ' wide' : ''}" id="videoBox">
+      <iframe src="${esc(v.src)}" title="Vídeo de capa" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+    </div>`;
+}
+function alternarSom() {
+  const v = document.getElementById('capaVideo');
+  const b = document.getElementById('somBtn');
+  v.muted = !v.muted;
+  if (!v.muted) v.play().catch(() => {});
+  b.textContent = v.muted ? '🔇' : '🔊';
+  b.setAttribute('aria-label', v.muted ? 'Ativar som' : 'Desativar som');
+}
+function iniciarCapaVideo(titulo) {
+  const v = document.getElementById('capaVideo');
+  if (!v) return;
+  // innerHTML nem sempre aplica o "muted", e sem ele o celular bloqueia o início automático.
+  v.muted = true;
+  v.play().catch(() => { v.controls = true; });
+  v.addEventListener('loadedmetadata', () => {
+    if (v.videoWidth > v.videoHeight) document.getElementById('videoBox').classList.add('wide');
+  });
+  // Se o vídeo não carregar, a capa volta a mostrar só o título.
+  v.addEventListener('error', () => {
+    const h = document.createElement('h2');
+    h.textContent = titulo; h.style.paddingTop = '28px';
+    document.getElementById('videoBox').replaceWith(h);
+  });
+}
+
 const app = document.getElementById('app');
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const params = new URLSearchParams(location.search);
@@ -366,6 +426,10 @@ function renderBuilder() {
       <label>Mensagem de entrega (opcional)</label>
       <input type="text" id="f_mensagem" value="Foi um prazer registrar esse momento com vocês! 💛 Aqui está sua galeria completa — toque nas fotos pra ver em tela cheia ou salvar direto no celular. Espero que amem cada clique tanto quanto eu amei fazer esse trabalho.">
 
+      <label>Vídeo de capa (opcional)</label>
+      <input type="text" id="f_video" placeholder="https://res.cloudinary.com/.../video.mp4">
+      <p class="hint">Aparece no topo da galeria. Melhor opção: link direto do <b>Cloudinary</b> (roda sozinho, sem som). Também aceita YouTube e Google Drive (o Drive não inicia sozinho). Vazio = capa normal.</p>
+
       <label>Links das fotos (um por linha)</label>
       <textarea id="f_fotos" placeholder="https://i.ibb.co/xxxx/foto1.jpg&#10;https://drive.google.com/file/d/xxxx/view&#10;https://i.ibb.co/yyyy/foto2.jpg"></textarea>
       <p class="hint">Links do Google Drive são convertidos automaticamente, mas o Drive às vezes bloqueia exibição direta em muitas fotos — <b>ImgBB costuma ser mais confiável</b> pra esse tipo de galeria. Cada linha = 1 foto.</p>
@@ -433,6 +497,13 @@ async function gerarLinkGaleria() {
   }
   errEl.style.display = 'none';
 
+  const video = document.getElementById('f_video').value.trim();
+  if (video && !lerVideo(video)) {
+    toast('O link do vídeo não foi reconhecido. Use Cloudinary, .mp4, YouTube ou Drive (começando com https).');
+    document.getElementById('f_video').focus();
+    return;
+  }
+
   const payload = {
     clienteNome: cliente,
     titulo: document.getElementById('f_titulo').value.trim(),
@@ -443,6 +514,7 @@ async function gerarLinkGaleria() {
     permitirDownload: document.getElementById('f_download').checked,
   };
 
+  if (video) payload.videoCapa = video;
   const whats = document.getElementById('f_whats').value.replace(/\D/g, '');
   if (whats) payload.whatsapp = whats;
   const dias = parseInt(document.getElementById('f_dias').value, 10);
@@ -487,14 +559,18 @@ function abrirPreview() { if (window._previewUrl) location.href = window._previe
 /* --------------------------- GALERIA (visão do cliente) --------------------------- */
 function renderGallery(payload) {
   const fotos = payload.fotos;
+  const video = lerVideo(payload.videoCapa);
+  const titulo = payload.titulo || 'Sua Galeria de Fotos';
   app.innerHTML = `
-    <div class="card cover">
+    <div class="card cover${video ? ' has-video' : ''}">
+      ${video ? htmlCapaVideo(video, titulo) + '<div class="video-body">' + (video.tipo !== 'arquivo' ? `<h2>${esc(titulo)}</h2>` : '') : `
       <div class="frame"><span>📸</span></div>
       <p class="ornament">✦ ✦ ✦</p>
-      <h2>${esc(payload.titulo || 'Sua Galeria de Fotos')}</h2>
+      <h2>${esc(titulo)}</h2>`}
       <p class="sent">Entregue por Priscila Pires da Silva — MPS Photography, para <b>${esc(payload.clienteNome)}</b></p>
       <div class="rule"></div>
       ${payload.mensagem ? `<p class="msg">${esc(payload.mensagem)}</p>` : ''}
+      ${video ? '</div>' : ''}
     </div>
 
     <div class="card">
@@ -551,6 +627,7 @@ function renderGallery(payload) {
       <div class="lb-hint">Deslize para o lado para trocar de foto · toque e segure a foto para salvar</div>
     </div>
   `;
+  iniciarCapaVideo(titulo);
   initLightbox();
   carregarFavs();
   STATE.onlyFavs = false;
