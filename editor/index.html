@@ -68,13 +68,13 @@ small{color:var(--mu)}[hidden]{display:none!important}
 <h2>Estilo</h2>
 <div class="row" id="presets"></div>
 <label class="btn">Importar preset .xmp do Lightroom<input id="xmp" type="file" accept=".xmp" hidden></label>
-<label>Força do estilo<input id="amt" type="range" min="0" max="120" value="100"></label>
-<label>Força do automático<input id="auto" type="range" min="0" max="100" value="0"></label>
-<label>Brilho<input id="bri" type="range" min="-50" max="50" value="0"></label>
+<label>Força do estilo<input id="amt" type="range" min="0" max="120" value="60"></label>
+<label>Força do automático<input id="auto" type="range" min="0" max="100" value="55"></label>
+<label>Brilho<input id="bri" type="range" min="-50" max="50" value="8"></label>
 <label>Contraste<input id="con" type="range" min="-50" max="50" value="0"></label>
-<label>Saturação<input id="sat" type="range" min="-50" max="50" value="0"></label>
+<label>Saturação<input id="sat" type="range" min="-50" max="50" value="-10"></label>
 <label>Temperatura<input id="tmp" type="range" min="-50" max="50" value="0"></label>
-<label>Nitidez<input id="shp" type="range" min="0" max="100" value="0"></label>
+<label>Nitidez<input id="shp" type="range" min="0" max="100" value="25"></label>
 <button id="reset">Voltar ao padrão</button>
 </section>
 <section>
@@ -83,8 +83,8 @@ small{color:var(--mu)}[hidden]{display:none!important}
 <div class="row" id="marks"><button data-m="cor" class="on">Logo MPS</button><button data-m="branco">Logo branco</button><button data-m="texto">Só texto</button></div>
 <label class="btn">Usar outro logo PNG<input id="logo" type="file" accept="image/png,image/webp" hidden></label>
 <label>Posição<select id="pos"><option value="br">Inferior direita</option><option value="bl">Inferior esquerda</option><option value="bc">Inferior centro</option><option value="c">Centro</option></select></label>
-<label>Tamanho<input id="wsize" type="range" min="8" max="60" value="22"></label>
-<label>Opacidade (0 = sem marca)<input id="wop" type="range" min="0" max="100" value="90"></label>
+<label>Tamanho<input id="wsize" type="range" min="8" max="60" value="8"></label>
+<label>Opacidade (0 = sem marca)<input id="wop" type="range" min="0" max="100" value="40"></label>
 </section>
 <section>
 <button class="pri" id="one" disabled>Baixar esta foto</button>
@@ -297,7 +297,7 @@ const P={"Rabbit":parseXMP($("rabbit").textContent),
  "Casal Claro":{ev:.3,con:-8,hi:-22,sh:38,wh:18,bl:30,tmp:2,vib:8,sat:-4,h:[4,0,-8,25,8,-14,0,0],s:[-5,-4,-30,-40,-8,-22,-20,-10],l:[5,14,18,5,12,10,0,0],st:[200,7,32,6],curves:[[[0,.035],[.25,.27],[.5,.54],[.75,.79],[1,.985]]]},
  "Estúdio Escuro":{ev:-.05,con:22,hi:-8,sh:-6,wh:12,bl:-30,sat:-6,vib:6,clar:45,vig:55,s:[0,-4,-8,-15,0,-30,-30,-20]},
  "Natural":{},"P&B":{mono:true,con:18,clar:15}};
-let list=[],cur=0,preset="Rabbit",logo=null,orig=false,dl=null,busy=false,lutKey="",lutCache;
+let list=[],cur=0,preset="Natural",logo=null,orig=false,dl=null,busy=false,lutKey="",lutCache;
 if(window.claude&&window.claude.use)claude.use("downloads").then(d=>{dl=d;buttons()});
 else dl={save:async({filename,data})=>{const a=document.createElement("a");a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}};
 const val=id=>+$(id).value,cl=v=>v<0?0:v>1?1:v;
@@ -333,7 +333,13 @@ function analyze(c){const d=c.getContext("2d").getImageData(0,0,c.width,c.height
  for(let i=0;i<d.length;i+=16){h[Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2])]++;n++}
  const pct=p=>{let a=0;for(let i=0;i<256;i++){a+=h[i];if(a>=n*p)return i}return 255};
  let lo=Math.min(pct(.005),50),hi=Math.max(pct(.995),200),mid=cl((pct(.5)-lo)/(hi-lo))||.4;
- return{lo:lo/255,hi:hi/255,gamma:Math.min(1.25,Math.max(.8,Math.log(.45)/Math.log(Math.min(.9,Math.max(.1,mid)))))}}
+ return{lo:lo/255,hi:hi/255,gamma:Math.min(1.25,Math.max(.8,Math.log(.45)/Math.log(Math.min(.9,Math.max(.1,mid))))),adj:photoAdj(d,pct)}}
+/* Ajuste individual de cada foto: mede luz, contraste e tom de cor e corrige só aquela foto (somado aos controles gerais). */
+function photoAdj(d,pct){const med=pct(.5)/255,range=(pct(.95)-pct(.05))/255,k=Math.max(1,Math.floor(d.length/4/4096));let sr=0,sb=0,n=0,tot=0;
+ for(let i=0;i<d.length;i+=16*k){const r=d[i],g=d[i+1],b=d[i+2],l=(.299*r+.587*g+.114*b)/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b);tot++;if(l>.2&&l<.85&&(mx-mn)/(mx||1)<.3){sr+=r;sb+=b;n++}}
+ const c2=(v,a,b)=>v<a?a:v>b?b:v,cast=n>tot*.022?(sr-sb)/n/255:null,a={bri:Math.round(c2((.56-med)*45,-8,14))-8,con:range<.45?9:range<.6?4:range>.75?-4:0,auto:range<.45?15:0,sat:0,tmp:0};
+ if(cast!==null){if(cast>.12){a.sat=-4;a.tmp=-4}else if(cast>.05)a.tmp=-Math.round(c2((cast-.03)*160,0,10));else if(cast<.015)a.tmp=3}
+ return a}
 function spline(p){if(!p||p.length<2)return v=>v;const n=p.length,d=[],m=[];for(let i=0;i<n-1;i++)d[i]=(p[i+1][1]-p[i][1])/(p[i+1][0]-p[i][0]);
  for(let i=0;i<n;i++)m[i]=!i?d[0]:i==n-1?d[n-2]:d[i-1]*d[i]<=0?0:2/(1/d[i-1]+1/d[i]);
  return v=>{if(v<=p[0][0])return p[0][1];if(v>=p[n-1][0])return p[n-1][1];let i=0;while(v>p[i+1][0])i++;const h=p[i+1][0]-p[i][0],t=(v-p[i][0])/h,a=t*t,b=a*t;
@@ -361,8 +367,8 @@ function blurMap(d,W,H){const w=Math.max(8,Math.round(W/8)),h=Math.max(8,Math.ro
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(Math.floor((y+.5)*H/h)*W+Math.floor((x+.5)*W/w))*4;m[y*w+x]=.299*d[i]+.587*d[i+1]+.114*d[i+2]}
  const r=Math.max(2,Math.round(w/60)),pass=(src,dx,dy)=>{const o=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0;for(let k=-r;k<=r;k++)s+=src[Math.min(h-1,Math.max(0,y+k*dy))*w+Math.min(w-1,Math.max(0,x+k*dx))];o[y*w+x]=s/(2*r+1)}return o};
  const o=pass(pass(m,1,0),0,1);return(x,y)=>{const fx=Math.max(0,Math.min(w-1.001,x*w/W-.5)),fy=Math.max(0,Math.min(h-1.001,y*h/H-.5)),X=fx|0,Y=fy|0,a=fx-X,b=fy-Y,q=Y*w+X;return(o[q]*(1-a)+o[q+1]*a)*(1-b)+(o[q+w]*(1-a)+o[q+w+1]*a)*b}}
-function process(c,s){const x=c.getContext("2d"),W=c.width,H=c.height,im=x.getImageData(0,0,W,H),d=im.data,p=P[preset],A=val("auto")/100,L=makeLUT(),amt=val("amt")/100;
- const bri=val("bri"),con=1+val("con")/100,sat=1+val("sat")/100,t=val("tmp")*.7;
+function process(c,s){const x=c.getContext("2d"),W=c.width,H=c.height,im=x.getImageData(0,0,W,H),d=im.data,p=P[preset],ad=s.adj||{bri:0,con:0,auto:0,sat:0,tmp:0},A=cl((val("auto")+ad.auto)/100),L=makeLUT(),amt=val("amt")/100;
+ const bri=val("bri")+ad.bri,con=1+(val("con")+ad.con)/100,sat=1+(val("sat")+ad.sat)/100,t=(val("tmp")+ad.tmp)*.7;
  const pre=new Uint8ClampedArray(256);for(let v=0;v<256;v++){const n=cl((v/255-s.lo)/(s.hi-s.lo))**s.gamma*255;let o=v+(n-v)*A;pre[v]=(o-128)*con+128+bri}
  const pr=new Uint8ClampedArray(256),pb=new Uint8ClampedArray(256);for(let v=0;v<256;v++){pr[v]=pre[v]+t;pb[v]=pre[v]-t}
  for(let i=0;i<d.length;i+=4){const r=pr[d[i]]*32/255,g=pre[d[i+1]]*32/255,b=pb[d[i+2]]*32/255,R=Math.min(31,r|0),G=Math.min(31,g|0),B=Math.min(31,b|0),u=r-R,v=g-G,w=b-B,o=((R*N+G)*N+B)*3;
@@ -406,7 +412,7 @@ Object.keys(P).forEach(addBtn);
 $("xmp").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const t=await f.text();if(!t.includes("crs:")){$("status").textContent="Esse arquivo não é um preset .xmp.";return}
  const n=f.name.replace(/\.xmp$/i,"").slice(0,24),isNew=!P[n];P[n]=parseXMP(t);lutKey="";const b=isNew?addBtn(n):[...$("presets").children].find(k=>k.textContent==n);b.click()};
 ["shp","amt","auto","bri","con","sat","tmp","wm","pos","wsize","wop"].forEach(i=>$(i).oninput=later);
-$("reset").onclick=()=>{$("auto").value=0;$("amt").value=100;["bri","con","sat","tmp","shp"].forEach(i=>$(i).value=0);$("presets").firstChild.click()};
+$("reset").onclick=()=>{const D={auto:55,amt:60,bri:8,con:0,sat:-10,tmp:0,shp:25};for(const k in D)$(k).value=D[k];[...$("presets").children].find(k=>k.textContent=="Natural").click()};
 let mps=null,mpsW=null;
 const pick=m=>{[...$("marks").children].forEach(k=>k.className=k.dataset.m==m?"on":"");logo=m=="cor"?mps:m=="branco"?mpsW:null;stale();later()};
 [...$("marks").children].forEach(k=>k.onclick=()=>pick(k.dataset.m));
