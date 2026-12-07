@@ -38,6 +38,9 @@ small{color:var(--mu)}[hidden]{display:none!important}
 <section id="view" hidden>
 <canvas id="cv"></canvas>
 <button id="orig">Segure para ver o original</button>
+<div id="tb" class="row"><button id="tb_undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button><button id="tb_redo" title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button><button data-t="heal">Remover</button><button data-t="brush">Pincel</button><button data-t="shadow">Sombra</button><button data-t="lin">Degradê</button><button data-t="rad">Radial</button></div>
+<div id="tb2" hidden><div class="row" style="align-items:end"><label id="tb_szl">Tamanho do pincel<input id="tb_size" type="range" min="1" max="30" value="8"></label><label class="ck"><input id="tb_erase" type="checkbox">Apagar</label></div><div class="row"><button id="tb_go" class="pri" hidden>Remover agora</button><button id="tb_done">Concluir</button></div></div>
+<small id="tb_hint"></small>
 </section>
 <section>
 <h2>Rosto</h2>
@@ -449,7 +452,7 @@ async function render(){const it=list[cur];if(!it)return;
  if(!orig){if(fon()){try{if(!it.faces)$("fmsg").textContent="Procurando rostos…";await faces(it);if(list[cur]!==it)return;$("fmsg").textContent=it.faces.length?`${it.faces.length} rosto(s) nesta foto.`:"Nenhum rosto encontrado nesta foto."}catch{$("fmsg").textContent="Não consegui carregar o retoque. Confira a internet."}}process(c,it.stats);await lrPrep(it);if(list[cur]!==it)return;lrApply(c,it);retouch(c,it.faces,fopt());slim(c,it.body);sharpen(c);
   if((it.bgv||0)>0){try{if(it.seg===undefined)$("bgmsg").textContent="Separando pessoas e fundo…";const sg=await subject(it);if(list[cur]!==it||it.prev===null)return;
    $("bgmsg").textContent=sg?"":"Não achei pessoas nesta foto: ela fica sem desfoque.";blurBg(c,sg,it.bgv/100,it)}catch{$("bgmsg").textContent="Não consegui carregar o desfoque. Confira a internet."}}
-  mark(c);guide(c,it.body);lrOverlay(c,it)}const v=$("cv");v.width=c.width;v.height=c.height;v.getContext("2d").drawImage(c,0,0)}
+  mark(c);guide(c,it.body);lrHist(c);lrOverlay(c,it)}const v=$("cv");v.width=c.width;v.height=c.height;v.getContext("2d").drawImage(c,0,0)}
 let raf;const later=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(render);window.persistLater&&persistLater()};
 $("files").onchange=async e=>{const fs=[...e.target.files];let bad=0;
  for(const f of fs){$("msg").textContent="Abrindo "+f.name+"…";try{const it={name:f.name,...(/\.cr2$/i.test(f.name)?await readCR2(f):{blob:f,ori:1})};const p=await decode(it,300);it.stats=analyze(p);it.thumb=p.toDataURL("image/jpeg",.6);list.push(it)}catch{bad++}}

@@ -77,7 +77,7 @@ function healCached(c,it){if(!it.ha)return;const k=it.v+"|"+(it.hv||0)+"|"+c.wid
  c.getContext("2d").drawImage(it.hcC,0,0)}
 function lrApply(c,it){const p=it.lr||{},lm=(it.lm||[]).filter(mkAny),any=lrAny(it)||lm.length;if(!any)return;const x=c.getContext("2d"),W=c.width,H=c.height,im=x.getImageData(0,0,W,H),d=im.data;
  if(lrAny(it)){toneApply(d,p);satApply(d,p.sat,p.vib);hslApply(d,it.hsl);splitApply(d,p);spatial(d,W,H,p)}
- for(const mk of lm){const a=maskAlpha(c,it,mk);if(!a)continue;const t=d.slice();toneApply(t,mk.adj);satApply(t,mk.adj.sat,0);for(let i=0;i<a.length;i++){const k=a[i];if(k<=.002)continue;for(let q=0;q<3;q++)d[i*4+q]+=(t[i*4+q]-d[i*4+q])*k}}
+ for(const mk of lm){const a=maskAlpha(c,it,mk);if(!a)continue;const t=d.slice();toneApply(t,mk.adj);satApply(t,mk.adj.sat,0);const opk=mk.op==null?1:mk.op/100;for(let i=0;i<a.length;i++){const k=a[i]*opk;if(k<=.002)continue;for(let q=0;q<3;q++)d[i*4+q]+=(t[i*4+q]-d[i*4+q])*k}}
  x.putImageData(im,0,0)}
 function lrOverlay(c,it){const x=c.getContext("2d"),W=c.width,H=c.height,f=frameMap(c,it);
  const tint=(M,col)=>{if(!M)return;const t=document.createElement("canvas");t.width=M.mw;t.height=M.mh;const g=t.getContext("2d"),im=g.createImageData(M.mw,M.mh);for(let i=0;i<M.m.length;i++){im.data[i*4]=col[0];im.data[i*4+1]=col[1];im.data[i*4+2]=col[2];im.data[i*4+3]=M.m[i]*.5}g.putImageData(im,0,0);
@@ -99,7 +99,7 @@ const DB="mps-migr",idbOpen=()=>new Promise((ok,no)=>{const r=indexedDB.open(DB,
 const idbGet=async k=>{const db=await idbOpen();return new Promise((ok,no)=>{const r=db.transaction("s").objectStore("s").get(k);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})};
 const idbSet=async(k,v)=>{const db=await idbOpen();return new Promise((ok,no)=>{const t=db.transaction("s","readwrite");t.objectStore("s").put(v,k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error)})};
 const MF=["kp","bp","name","ori","rot","flip","crop","stats","thumb","body","lr","hsl","lm","bgv","ha","rw","rh"];let bsig="",pt;
-function persistLater(){clearTimeout(pt);pt=setTimeout(persistNow,2500)}
+function persistLater(){clearTimeout(pt);pt=setTimeout(persistNow,2500);clearTimeout(ct);ct=setTimeout(()=>lrCommit(list[cur]),450)}
 async function persistNow(){if(!list.length)return;try{const sig=list.map(i=>i.name+(i.blob&&i.blob.size)).join("|");
  if(sig!==bsig){await idbSet("blobs",list.map(i=>i.blob));bsig=sig}
  await idbSet("meta",list.map(it=>{const o={};for(const k of MF)if(it[k]!==undefined)o[k]=it[k];return o}));$("lrsave").textContent="Salvo neste aparelho ✓"}catch{$("lrsave").textContent="Não consegui salvar automaticamente."}}
@@ -110,34 +110,60 @@ function buildThumbs(){$("thumbs").replaceChildren(...list.map((it,i)=>{const t=
  $("view").hidden=!list.length;$("msg").textContent=`${list.length} foto(s) carregada(s).`;syncBody();syncCrop();buttons();paintThumbs();render()}
 function paintThumbs(){[...$("thumbs").children].forEach((n,j)=>{n.className=(j==cur?"on ":"")+(list[j]&&list[j].sel?"sel":"")})}
 /* ---------- interface ---------- */
-const rowS=(par,key,lab,min,max,step,get,set,def=0)=>{const l=document.createElement("label");l.textContent=lab;const i=document.createElement("input");i.type="range";i.min=min;i.max=max;i.step=step;i.value=get()||def;
- i.oninput=()=>{set(+i.value);stale();later()};i.ondblclick=()=>{i.value=def;set(def);stale();later()};l.append(i);par.append(l);return()=>{i.value=get()||def}};
+const fmtV=(v,st,mi)=>st<1?(+v).toFixed(2):(mi<0&&v>0?"+":"")+Math.round(v);
+const rowS=(par,key,lab,min,max,step,get,set,def=0)=>{const l=document.createElement("label"),hd=document.createElement("span"),nm=document.createElement("span"),ou=document.createElement("output"),i=document.createElement("input");hd.className="lb";nm.textContent=lab;hd.append(nm,ou);
+ i.type="range";i.min=min;i.max=max;i.step=step;i.setAttribute("aria-label",lab);const paint=()=>{ou.textContent=fmtV(i.value,step,min);ou.style.opacity=+i.value==def?.5:1};i.value=get()||def;paint();
+ i.oninput=()=>{set(+i.value);paint();stale();later()};i.ondblclick=()=>{i.value=def;set(def);paint();stale();later()};l.append(hd,i);par.append(l);return()=>{i.value=get()||def;paint()}};
 const syncs=[];
-function syncLR(){syncs.forEach(f=>f());drawMasks();$("f_bg").value=(list[cur]&&list[cur].bgv)||0}
+function syncLR(){if(list[cur]&&!list[cur]._h)lrCommit(list[cur]);syncs.forEach(f=>f());drawMasks();$("f_bg").value=(list[cur]&&list[cur].bgv)||0}
 window.syncLR=syncLR;
-function build(){const css=document.createElement("style");css.textContent="#thumbs img.sel{outline:3px solid #2a8;outline-offset:-3px}details.lr{border:1px solid var(--ln);border-radius:10px;padding:8px}details.lr summary{cursor:pointer;font-weight:600;font-size:14px}details.lr>*:not(summary){margin-top:8px}.hs{display:flex;gap:4px;flex-wrap:wrap}.hs button{padding:6px 8px;font-size:13px}.mk{display:flex;gap:6px;align-items:center}.mk button{flex:1}";document.head.append(css);
+function build(){const css=document.createElement("style");css.textContent="#thumbs img.sel{outline:3px solid #2a8;outline-offset:-3px}details.lr{border:1px solid var(--ln);border-radius:10px;padding:8px}details.lr summary{cursor:pointer;font-weight:600;font-size:14px}details.lr>*:not(summary){margin-top:8px}.hs{display:flex;gap:4px;flex-wrap:wrap}.hs button{padding:6px 8px;font-size:13px}.lb{display:flex;justify-content:space-between;gap:8px}.lb output{color:var(--tx);font-variant-numeric:tabular-nums;font-size:13px}details.lr summary{list-style:none;display:flex;justify-content:space-between}details.lr summary::after{content:'▾';color:var(--mu)}details.lr[open] summary::after{content:'▴'}#hist{width:100%;height:72px;background:#0003;border-radius:8px;display:block}label.ck{display:flex;gap:8px;align-items:center;flex:0 0 auto}#tb button{padding:7px 4px;font-size:13px;flex:1 1 auto}#tb button[data-t].on,#tb button.on{background:var(--ac);color:#fff}#tb2{display:grid;gap:6px}#tb_hint{min-height:1em}#ring{position:fixed;pointer-events:none;border:2px solid #fff;box-shadow:0 0 0 1px #000a,inset 0 0 0 1px #000a;border-radius:50%;z-index:50;display:none}.rg{font-size:13px;padding:6px 10px}";document.head.append(css);
  const sec=document.createElement("section");sec.id="lrsec";const crop=$("aspects").closest("section");crop.after(sec);
- sec.innerHTML='<h2>Ajustes (estilo Lightroom)</h2><small>Valem só para a foto atual. Toque duas vezes em um controle para zerar.</small><div class="row"><button id="lr_auto" class="pri">Automático desta foto</button><button id="lr_zero">Zerar ajustes</button></div><small id="lrsave"></small>';
+ sec.innerHTML='<h2>Ajustes (estilo Lightroom)</h2><small>Valem só para a foto atual. Toque duas vezes em um controle para zerar.</small><div class="row"><button id="lr_auto" class="pri">Automático desta foto</button><button id="lr_zero">Zerar ajustes</button></div><small>Looks prontos (somam aos ajustes de luz e cor):</small><div class="row hs" id="looks"></div><small id="lrsave"></small>';
  for(const[g,ss]of SLG){const d=document.createElement("details");d.className="lr";d.open=g=="Básico";const s=document.createElement("summary");s.textContent=g;d.append(s);
+  if(g=="Básico"){const hc=document.createElement("canvas");hc.id="hist";hc.width=256;hc.height=72;d.append(hc)}
   for(const[k,lab,mi,ma,st]of ss)syncs.push(rowS(d,k,lab,mi,ma,st,()=>list[cur]&&lrOf(list[cur])[k],v=>{if(list[cur])lrOf(list[cur])[k]=v},0));
-  if(g=="Detalhe"){}sec.append(d)}
+  const rg=document.createElement("button");rg.className="rg";rg.textContent="Zerar este grupo";rg.onclick=()=>{const it=list[cur];if(!it)return;ss.forEach(s=>delete lrOf(it)[s[0]]);syncLR();stale();later()};d.append(rg);sec.append(d)}
  /* HSL */
  const hd=document.createElement("details");hd.className="lr";hd.innerHTML="<summary>Cores (HSL)</summary>";const mr=document.createElement("div");mr.className="row";["Matiz","Saturação","Luminância"].forEach((n,i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>{LT.hslMode=i;[...mr.children].forEach((x,j)=>x.className=j==i?"on":"");syncs.forEach(f=>f())};if(!i)b.className="on";mr.append(b)});hd.append(mr);
  HN.forEach((n,k)=>syncs.push(rowS(hd,"hsl"+k,n,-100,100,1,()=>list[cur]&&hsOf(list[cur])["hsl"[0]=="h"?["h","s","l"][LT.hslMode]:"h"][k],v=>{if(list[cur])hsOf(list[cur])[["h","s","l"][LT.hslMode]][k]=v},0)));
  [...hd.querySelectorAll("label")].forEach((l,k)=>l.style.borderLeft="4px solid "+HC[k]);sec.append(hd);
  /* remoção de objetos */
- const rd=document.createElement("section");rd.id="rmsec";rd.innerHTML='<h2>Remover objetos e pessoas</h2><small>Toque em "Pincel de remoção", pinte por cima do objeto ou da pessoa que quer tirar (pode pintar com o dedo na foto) e toque em "Remover agora". O app preenche com o fundo em volta. Funciona melhor em pessoas pequenas ou ao fundo e com fundo simples.</small><div class="row"><button id="hl_on">Pincel de remoção</button><button id="hl_go" class="pri">Remover agora</button></div><label>Tamanho do pincel<input id="lt_size" type="range" min="1" max="30" value="6"></label><label style="display:flex;gap:8px"><input id="lt_erase" type="checkbox">Apagar a pintura</label><div class="row"><button id="hl_clr">Limpar pintura</button><button id="hl_undo">Desfazer remoções</button></div><small id="hlmsg"></small>';
+ const rd=document.createElement("section");rd.id="rmsec";rd.innerHTML='<h2>Remover objetos e pessoas</h2><small>Toque em "Pincel de remoção", pinte por cima do objeto ou da pessoa que quer tirar (pode pintar com o dedo na foto) e toque em "Remover agora". O app preenche com o fundo em volta. Funciona melhor em pessoas pequenas ou ao fundo e com fundo simples.</small><div class="row"><button id="hl_on">Pincel de remoção</button><button id="hl_go" class="pri">Remover agora</button></div><small>O tamanho do pincel fica logo acima, abaixo da foto.</small><div class="row"><button id="hl_clr">Limpar pintura</button><button id="hl_undo">Desfazer última</button><button id="hl_undoall">Desfazer todas</button></div><small id="hlmsg"></small>';
  /* máscaras */
  const md=document.createElement("details");md.className="lr";md.innerHTML='<summary>Máscaras locais e sombras</summary><small>Escolha o tipo, pinte ou arraste na foto e ajuste só aquela área.</small><div class="row"><button data-m="brush">Pincel</button><button data-m="shadow">Tirar sombra</button><button data-m="lin">Gradiente</button><button data-m="rad">Radial</button></div><div class="row"><button data-m="person">Pessoa</button><button data-m="bg">Fundo</button></div><div id="mlist" class="hs"></div><div id="madj"></div><small id="mmsg"></small>';sec.append(md);
  /* fundo, seleção */
  const sel=document.createElement("section");sel.id="selsec";sel.innerHTML='<h2>Escolher fotos</h2><small>Ligue para tocar nas miniaturas e marcar várias fotos. Depois aplique desfoque, ajustes ou automático só nelas.</small><label style="display:flex;gap:8px"><input id="sel_on" type="checkbox">Marcar fotos tocando nas miniaturas</label><div class="row"><button id="sel_all">Marcar todas</button><button id="sel_none">Desmarcar</button></div><div class="row"><button id="sel_bg">Aplicar desfoque às marcadas</button><button id="sel_nobg">Tirar desfoque das marcadas</button></div><div class="row"><button id="sel_copy">Copiar ajustes desta foto</button><button id="sel_paste">Colar nas marcadas</button></div><button id="sel_auto">Automático nas marcadas (ou em todas)</button><small id="selmsg"></small>';$("thumbs").closest("section").after(sel);
- sel.after(rd);hook()}
+ sel.after(rd);Object.keys(LOOKS).forEach(n=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>applyLook(n);$("looks").append(b)});hook()}
+
+const SZ=()=>+$("tb_size").value,ER=()=>$("tb_erase").checked;
+const BR=["heal","brush","shadow","keep","more"],HINT={heal:"Pinte sobre o que quer remover e toque em Remover agora.",brush:"Pinte a área que quer ajustar e use os controles da máscara.",shadow:"Pinte a sombra que quer clarear.",keep:"Pinte o que deve ficar nítido.",more:"Pinte o que deve ser desfocado.",lin:"Arraste na foto do começo ao fim do degradê.",rad:"Arraste do centro até a borda da área."};
+function syncTb(){const t=LT.tool;$("tb2").hidden=!t;$("tb_szl").style.display=BR.includes(t)?"":"none";$("tb_go").hidden=t!="heal";$("tb_hint").textContent=t?HINT[t]:"";
+ $("tb").querySelectorAll("button[data-t]").forEach(b=>b.className=b.dataset.t==t?"on":"");$("hl_on")&&($("hl_on").className=t=="heal"?"on":"");$("bk_keep")&&($("bk_keep").className=t=="keep"?"on":"");$("bk_more")&&($("bk_more").className=t=="more"?"on":"");$("cv").style.touchAction=t?"none":"";if(!t)$("ring").style.display="none"}
+function setTool(t){const it=list[cur];if(!it)return;LT.tool=LT.tool==t?null:t;if(LT.tool!="brush"&&LT.tool!="shadow"&&LT.tool!="lin"&&LT.tool!="rad")LT.mask=LT.tool?-1:LT.mask;
+ if(LT.tool=="heal"&&!it.hm)it.hm=newM(it);if(LT.tool=="keep"&&!it.kp)it.kp=newM(it);if(LT.tool=="more"&&!it.bp)it.bp=newM(it);if((LT.tool=="keep"||LT.tool=="more")&&!(it.bgv>0)){it.bgv=55;$("f_bg").value=55}syncTb();later()}
+/* desfazer / refazer (luz, cor, HSL e desfoque de cada foto) */
+const snapOf=it=>JSON.stringify({lr:it.lr||{},hsl:it.hsl||null,bgv:it.bgv||0});let ct;
+function lrCommit(it){if(!it)return;const s=snapOf(it);if(!it._h){it._h=[s];it._hi=0;return}if(it._h[it._hi]===s)return;it._h.length=it._hi+1;it._h.push(s);if(it._h.length>60)it._h.shift();it._hi=it._h.length-1}
+function lrUndo(d){const it=list[cur];if(!it)return;lrCommit(it);const j=(it._hi||0)+d;if(!it._h||j<0||j>=it._h.length)return;it._hi=j;const s=JSON.parse(it._h[j]);it.lr=s.lr;it.hsl=s.hsl;it.bgv=s.bgv;syncLR();stale();later()}
+/* histograma */
+function lrHist(c){const hc=$("hist");if(!hc||!c.width)return;const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data,B=[0,1,2,3].map(()=>new Float32Array(256));let n=0;
+ for(let i=0;i<d.length;i+=16){B[0][d[i]]++;B[1][d[i+1]]++;B[2][d[i+2]]++;B[3][Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2])]++;n++}
+ const g=hc.getContext("2d"),W=256,H=72;g.clearRect(0,0,W,H);const mx=Math.max(...B.flatMap(a=>[...a.slice(2,254)]).map(v=>Math.sqrt(v)))||1;g.globalCompositeOperation="lighter";
+ [["#f33",0],["#3d4",1],["#38f",2]].forEach(([col,k])=>{g.fillStyle=col+"7";g.beginPath();g.moveTo(0,H);for(let x=0;x<256;x++)g.lineTo(x,H-Math.min(1,Math.sqrt(B[k][x])/mx)*(H-4));g.lineTo(255,H);g.fill()});
+ g.globalCompositeOperation="source-over";g.strokeStyle="#fffc";g.lineWidth=1;g.beginPath();for(let x=0;x<256;x++){const y=H-Math.min(1,Math.sqrt(B[3][x])/mx)*(H-4);x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+ const sh=(B[3][0]+B[3][1])/n,hi=(B[3][254]+B[3][255])/n;g.fillStyle="#58f";if(sh>.01){g.beginPath();g.moveTo(2,2);g.lineTo(14,2);g.lineTo(2,14);g.fill()}g.fillStyle="#f55";if(hi>.01){g.beginPath();g.moveTo(254,2);g.lineTo(242,2);g.lineTo(254,14);g.fill()}}
+/* looks */
+const LOOKS={Natural:{},Vivo:{co:15,vib:25,sat:6,cla:10},Suave:{co:-10,sh:22,hi:-12,bl:12,vib:-6},"Retrato quente":{tmp:8,sh:14,co:8,vib:-8,cla:-8},Matte:{bl:35,co:-10,sat:-10,wh:-8},Dramático:{co:30,hi:-30,sh:-12,cla:28,vig:-28},Cinema:{co:12,gsH:205,gsS:28,ghH:35,ghS:22,vig:-12},"P&B":{sat:-100,co:18,cla:12}};
+const KEEP=["ev","hi","sh","wh","bl","tmp","tint"];
+function applyLook(n){const it=list[cur];if(!it)return;const o=lrOf(it),base={};KEEP.forEach(k=>{if(o[k])base[k]=o[k]});it.lr={...base};for(const[k,v]of Object.entries(LOOKS[n])){it.lr[k]=(k=="hi"||k=="sh"||k=="bl"||k=="wh"||k=="tmp")?(it.lr[k]||0)+v:v}it.hsl=it.hsl;syncLR();stale();later()}
+
 function drawMasks(){const it=list[cur],ml=$("mlist"),ma=$("madj");if(!ml)return;ml.replaceChildren();ma.replaceChildren();const L=(it&&it.lm)||[];
  const names={brush:"Pincel",shadow:"Sombra",lin:"Gradiente",rad:"Radial",person:"Pessoa",bg:"Fundo"};
- L.forEach((mk,i)=>{const b=document.createElement("button");b.textContent=(names[mk.k||mk.t])+" "+(i+1);b.className=i==LT.mask?"on":"";b.onclick=()=>{LT.mask=i;LT.tool=mk.t=="brush"?(mk.k=="shadow"?"shadow":"brush"):null;drawMasks();later()};ml.append(b)});
+ L.forEach((mk,i)=>{const b=document.createElement("button");b.textContent=(names[mk.k||mk.t])+" "+(i+1);b.className=i==LT.mask?"on":"";b.onclick=()=>{LT.mask=i;LT.tool=mk.t=="brush"?(mk.k=="shadow"?"shadow":"brush"):mk.t=="lin"||mk.t=="rad"?mk.t:null;drawMasks();syncTb();later()};ml.append(b)});
  const mk=L[LT.mask];if(!mk)return;
  for(const[k,lab,mi,ma2,st]of MADJ)rowS(ma,k,lab,mi,ma2,st,()=>mk.adj[k],v=>{mk.adj[k]=v},0);
- if(mk.t=="brush"){rowS(ma,"sz","Tamanho do pincel",1,30,1,()=>LT.size||6,v=>{LT.size=v},6);const e=document.createElement("label");e.style.display="flex";e.style.gap="8px";e.innerHTML='<input type="checkbox">Apagar';e.firstChild.onchange=()=>LT.erase=e.firstChild.checked;ma.append(e)}
+ rowS(ma,"op","Intensidade da máscara",0,100,1,()=>mk.op==null?100:mk.op,v=>{mk.op=v},100);
  if(mk.t=="rad")rowS(ma,"fe","Suavidade da borda",5,100,1,()=>Math.round((mk.fe==null?.5:mk.fe)*100),v=>{mk.fe=v/100},50);
  const iv=document.createElement("label");iv.style.display="flex";iv.style.gap="8px";iv.innerHTML='<input type="checkbox">Inverter área';iv.firstChild.checked=!!mk.inv;iv.firstChild.onchange=()=>{mk.inv=iv.firstChild.checked;stale();later()};ma.append(iv);
  const del=document.createElement("button");del.textContent="Apagar esta máscara";del.onclick=()=>{L.splice(LT.mask,1);LT.mask=-1;LT.tool=null;stale();drawMasks();later()};ma.append(del)}
@@ -146,21 +172,29 @@ function addMask(kind){const it=list[cur];if(!it)return;const adj={},t=kind=="sh
  const mk={t,k:kind,adj};if(t=="brush")mk.M=newM(it);if(t=="lin"){mk.x1=.5;mk.y1=0;mk.x2=.5;mk.y2=.5;adj.ev=-.4}if(t=="rad"){mk.cx=.5;mk.cy=.5;mk.rx=.3;mk.ry=.3;mk.fe=.5;adj.ev=.4}if(t=="bg"){adj.ev=-.3}if(t=="person"){adj.ev=.2}
  (it.lm||(it.lm=[])).push(mk);LT.mask=it.lm.length-1;LT.tool=t=="brush"?(kind=="shadow"?"shadow":"brush"):t=="lin"||t=="rad"?t:null;LT.erase=false;
  $("mmsg").textContent=t=="brush"?(kind=="shadow"?"Pinte a sombra que quer clarear.":"Pinte a área que quer ajustar."):t=="lin"?"Arraste na foto do começo ao fim do degradê.":t=="rad"?"Arraste do centro até a borda da área.":"Ajuste os controles abaixo.";
- drawMasks();stale();later()}
+  drawMasks();syncTb();stale();later()}
 function hook(){
+ const ring=document.createElement("div");ring.id="ring";document.body.append(ring);
+ $("tb").querySelectorAll("button[data-t]").forEach(b=>b.onclick=()=>{const t=b.dataset.t;if(t=="heal")setTool("heal");else if(LT.tool==t){LT.tool=null;syncTb();later()}else addMask(t)});
+ $("tb_undo").onclick=()=>lrUndo(-1);$("tb_redo").onclick=()=>lrUndo(1);$("tb_done").onclick=()=>{LT.tool=null;syncTb();later()};$("tb_go").onclick=()=>$("hl_go").click();
+ $("hl_on").onclick=()=>setTool("heal");$("hl_undoall");
+ document.addEventListener("keydown",e=>{const t=e.target&&e.target.tagName;if(t=="INPUT"||t=="TEXTAREA"||t=="SELECT")return;const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&k=="z"){e.preventDefault();lrUndo(e.shiftKey?1:-1)}else if((e.ctrlKey||e.metaKey)&&k=="y"){e.preventDefault();lrUndo(1)}
+  else if(k=="arrowleft"&&cur>0)$("thumbs").children[cur-1].click();else if(k=="arrowright"&&cur<list.length-1)$("thumbs").children[cur+1].click();
+  else if(k=="["){$("tb_size").value=Math.max(1,SZ()-2)}else if(k=="]"){$("tb_size").value=Math.min(30,SZ()+2)}else if(k=="escape"&&LT.tool){LT.tool=null;syncTb();later()}});
  $("lr_auto").onclick=async()=>{const it=list[cur];if(!it)return;await autoLR(it);syncLR();stale();later()};
  $("lr_zero").onclick=()=>{const it=list[cur];if(!it)return;it.lr={};it.hsl=null;it.lm=[];LT.mask=-1;syncLR();stale();later()};
  $("mlist").parentElement.querySelectorAll("button[data-m]").forEach(b=>b.onclick=()=>addMask(b.dataset.m));
- $("hl_on").onclick=()=>{LT.tool=LT.tool=="heal"?null:"heal";LT.mask=-1;$("hl_on").className=LT.tool=="heal"?"on":"";const it=list[cur];if(LT.tool=="heal"&&it&&!it.hm)it.hm=newM(it);$("hlmsg").textContent=LT.tool=="heal"?"Pinte sobre o que quer tirar.":"";$("cv").style.touchAction=LT.tool?"none":"";later()};
  $("hl_go").onclick=async()=>{const it=list[cur];if(!it||!it.hm||!it.hm.m.some(v=>v>100)){$("hlmsg").textContent="Pinte primeiro a área a remover.";return}
-  $("hlmsg").textContent="Removendo…";await new Promise(r=>setTimeout(r,30));const A=it.ha||(it.ha=newM(it));for(let i=0;i<A.m.length;i++)A.m[i]=Math.max(A.m[i],it.hm.m[i]);it.hm=newM(it);it.hv=(it.hv||0)+1;stale();await render();$("hlmsg").textContent="Pronto. Pode pintar outra coisa ou desfazer.";persistLater()};
+  $("hlmsg").textContent="Removendo…";await new Promise(r=>setTimeout(r,30));(it.hs||(it.hs=[])).push(it.ha?{m:it.ha.m.slice(),mw:it.ha.mw,mh:it.ha.mh}:null);if(it.hs.length>12)it.hs.shift();const A=it.ha||(it.ha=newM(it));for(let i=0;i<A.m.length;i++)A.m[i]=Math.max(A.m[i],it.hm.m[i]);it.hm=newM(it);it.hv=(it.hv||0)+1;stale();await render();$("hlmsg").textContent="Pronto. Pode pintar outra coisa ou desfazer.";persistLater()};
  $("hl_clr").onclick=()=>{const it=list[cur];if(it){it.hm=newM(it);later()}};
- $("hl_undo").onclick=()=>{const it=list[cur];if(it){it.ha=null;it.hv=(it.hv||0)+1;it.hcC=null;stale();later();$("hlmsg").textContent="Remoções desfeitas."}};
+ $("hl_undo").onclick=()=>{const it=list[cur];if(!it)return;if(it.hs&&it.hs.length)it.ha=it.hs.pop();else it.ha=null;it.hv=(it.hv||0)+1;it.hcC=null;stale();later();$("hlmsg").textContent="Última remoção desfeita."};
+ $("hl_undoall").onclick=()=>{const it=list[cur];if(it){it.ha=null;it.hs=[];it.hv=(it.hv||0)+1;it.hcC=null;stale();later();$("hlmsg").textContent="Todas as remoções desfeitas."}};
  $("f_bg").oninput=()=>{const it=list[cur];if(it){it.bgv=val("f_bg");stale();later()}};
  $("bgauto").onclick=()=>{const it=list[cur];if(!it)return;it.bgv=55;$("f_bg").value=55;stale();later()};
  $("bgoff").onclick=()=>{const it=list[cur];if(!it)return;it.bgv=0;$("f_bg").value=0;$("bgmsg").textContent="";stale();later()};
-const bgp=document.createElement("div");bgp.innerHTML='<small>Se o desfoque pegou onde não devia, pinte de verde para manter nítido. Para desfocar mais uma área, pinte de laranja.</small><div class="row"><button id="bk_keep">Manter nítido (verde)</button><button id="bk_more">Desfocar aqui (laranja)</button></div><label>Tamanho do pincel<input id="bk_size" type="range" min="1" max="30" value="8"></label><label style="display:flex;gap:8px"><input id="bk_erase" type="checkbox">Apagar a pintura</label><button id="bk_clr">Limpar pinturas desta foto</button>';$("bgmsg").after(bgp);
- const bkTool=t=>{const it=list[cur];if(!it)return;LT.tool=LT.tool==t?null:t;LT.mask=-1;if(LT.tool=="keep"&&!it.kp)it.kp=newM(it);if(LT.tool=="more"&&!it.bp)it.bp=newM(it);$("bk_keep").className=LT.tool=="keep"?"on":"";$("bk_more").className=LT.tool=="more"?"on":"";$("cv").style.touchAction=LT.tool?"none":"";if(LT.tool&&!(it.bgv>0)){it.bgv=55;$("f_bg").value=55}later()};
+const bgp=document.createElement("div");bgp.innerHTML='<small>Se o desfoque pegou onde não devia, pinte de verde para manter nítido. Para desfocar mais uma área, pinte de laranja.</small><div class="row"><button id="bk_keep">Manter nítido (verde)</button><button id="bk_more">Desfocar aqui (laranja)</button></div><button id="bk_clr">Limpar pinturas desta foto</button>';$("bgmsg").after(bgp);
+ const bkTool=t=>setTool(t);
  $("bk_keep").onclick=()=>bkTool("keep");$("bk_more").onclick=()=>bkTool("more");$("bk_clr").onclick=()=>{const it=list[cur];if(it){it.kp=it.bp=null;stale();later()}};
  $("sel_on").onchange=()=>{LT.sel=$("sel_on").checked};
  const T=$("thumbs");T.addEventListener("click",e=>{if(!LT.sel)return;const i=[...T.children].indexOf(e.target);if(i<0)return;e.stopImmediatePropagation();e.preventDefault();list[i].sel=!list[i].sel;paintThumbs();$("selmsg").textContent=list.filter(x=>x.sel).length+" foto(s) marcada(s)."},true);
@@ -176,17 +210,19 @@ const bgp=document.createElement("div");bgp.innerHTML='<small>Se o desfoque pego
  const cv=$("cv");let drag=null;
  const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
  cv.addEventListener("pointerdown",e=>{const it=list[cur];if(!it||!LT.tool||cropMode)return;e.preventDefault();e.stopImmediatePropagation();cv.setPointerCapture(e.pointerId);const[nx,ny]=pos(e),[u,v]=toFrame(it,nx,ny);drag={u,v};
-  const mk=(it.lm||[])[LT.mask];if(LT.tool=="heal"){if(!it.hm)it.hm=newM(it);paintM(it,it.hm,u,v,val("lt_size"),$("lt_erase").checked,false)}
-  else if(LT.tool=="keep"||LT.tool=="more")paintM(it,LT.tool=="keep"?it.kp:it.bp,u,v,val("bk_size"),$("bk_erase").checked,true);
-  else if(mk&&(LT.tool=="brush"||LT.tool=="shadow"))paintM(it,mk.M,u,v,LT.size||6,LT.erase,true);
+  const mk=(it.lm||[])[LT.mask];if(LT.tool=="heal"){if(!it.hm)it.hm=newM(it);paintM(it,it.hm,u,v,SZ(),ER(),false)}
+  else if(LT.tool=="keep"||LT.tool=="more")paintM(it,LT.tool=="keep"?it.kp:it.bp,u,v,SZ(),ER(),true);
+  else if(mk&&(LT.tool=="brush"||LT.tool=="shadow"))paintM(it,mk.M,u,v,SZ(),ER(),true);
   else if(mk&&LT.tool=="lin"){mk.x1=mk.x2=u;mk.y1=mk.y2=v}else if(mk&&LT.tool=="rad"){mk.cx=u;mk.cy=v;mk.rx=mk.ry=.02}
   stale();later()},true);
  cv.addEventListener("pointermove",e=>{const it=list[cur];if(!drag||!it)return;e.preventDefault();const[nx,ny]=pos(e),[u,v]=toFrame(it,nx,ny),mk=(it.lm||[])[LT.mask];
-  if(LT.tool=="heal")paintM(it,it.hm,u,v,val("lt_size"),$("lt_erase").checked,false);
-  else if(LT.tool=="keep"||LT.tool=="more")paintM(it,LT.tool=="keep"?it.kp:it.bp,u,v,val("bk_size"),$("bk_erase").checked,true);
-  else if(mk&&(LT.tool=="brush"||LT.tool=="shadow"))paintM(it,mk.M,u,v,LT.size||6,LT.erase,true);
+  if(LT.tool=="heal")paintM(it,it.hm,u,v,SZ(),ER(),false);
+  else if(LT.tool=="keep"||LT.tool=="more")paintM(it,LT.tool=="keep"?it.kp:it.bp,u,v,SZ(),ER(),true);
+  else if(mk&&(LT.tool=="brush"||LT.tool=="shadow"))paintM(it,mk.M,u,v,SZ(),ER(),true);
   else if(mk&&LT.tool=="lin"){mk.x2=u;mk.y2=v}else if(mk&&LT.tool=="rad"){mk.rx=Math.max(.02,Math.abs(u-mk.cx));mk.ry=Math.max(.02,Math.abs(v-mk.cy))}
   later()},true);
+ cv.addEventListener("pointermove",e=>{const it=list[cur],t=LT.tool;if(!it||!BR.includes(t)||cropMode){ring.style.display="none";return}const r=cv.getBoundingClientRect(),R=cropRect(it.rw,it.rh,it.crop),dia=SZ()/100*Math.max(it.rw,it.rh)*(r.width/R.w);ring.style.cssText=`display:block;width:${dia}px;height:${dia}px;left:${e.clientX-dia/2}px;top:${e.clientY-dia/2}px`});
+ cv.addEventListener("pointerleave",()=>ring.style.display="none");
  const up=()=>{if(drag){drag=null;persistLater()}};cv.addEventListener("pointerup",up,true);cv.addEventListener("pointercancel",up,true);
  /* restaurar */
  idbGet("meta").then(async m=>{const s=m||await idbGet("state");if(s&&(s.length||(s.items&&s.items.length))){const b=document.createElement("button");b.className="pri";b.textContent="Restaurar fotos e edições salvas";b.onclick=async()=>{b.textContent="Restaurando…";if(await restoreSaved())b.remove();else b.textContent="Não encontrei nada salvo."};$("msg").before(b)}}).catch(()=>{})}
