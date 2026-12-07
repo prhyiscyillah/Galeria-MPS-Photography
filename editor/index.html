@@ -422,19 +422,28 @@ $("logo").onchange=async e=>{if(!e.target.files[0])return;try{const l=await load
 const o=$("orig"),set=v=>{orig=v;render()};o.onpointerdown=()=>set(true);o.onpointerup=o.onpointerleave=o.onpointercancel=()=>{if(orig)set(false)};o.oncontextmenu=e=>e.preventDefault();
 async function exportBlob(it){const c=await decode(it,4096);const fs=await faces(it);process(c,it.stats);retouch(c,fs,fopt());slim(c,it.body);sharpen(c);mark(c);return new Promise((ok,no)=>c.toBlob(b=>{c.width=c.height=0;b?ok(b):no(new Error())},"image/jpeg",.92))}
 const nameOf=(it,i)=>(it.name.replace(/\.[^.]+$/,"")||"foto")+(i===undefined?"":"_"+(i+1))+"_editada.jpg";
-async function run(job){busy=true;buttons();let ready=null;
+let wl=null;
+async function keep(){try{if(navigator.wakeLock&&!wl){wl=await navigator.wakeLock.request("screen");wl.addEventListener("release",()=>{wl=null})}}catch{}}
+function free(){try{wl&&wl.release()}catch{}wl=null}
+document.addEventListener("visibilitychange",()=>{if(busy&&document.visibilityState=="visible")keep()});
+const tick=()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)});
+function alertDone(){try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch{}
+ try{if(document.visibilityState!="visible"&&window.Notification&&Notification.permission=="granted")new Notification("Editor MPS",{body:"Suas fotos estão prontas."})}catch{}}
+async function run(job){busy=true;buttons();keep();let ready=null;
  try{ready=await job()}catch{$("status").textContent="Não consegui processar. Tente com menos fotos."}
- busy=false;buttons();return ready}
-let zipReady=null;
+ busy=false;free();buttons();return ready}
+let zips=[];
 async function save(file){try{await dl.save(file);$("status").textContent="Salvo."}catch(e){$("status").textContent=e.code=="declined"?"Download cancelado.":"Não consegui salvar. Tente de novo ou abra no navegador."}}
 $("one").onclick=async()=>{const it=list[cur];const b=await run(()=>exportBlob(it));if(b)save({filename:nameOf(it),data:b})};
 const PART=25;let part=0;
 const total=()=>Math.ceil(list.length/PART),partName=()=>total()>1?` parte ${part+1} de ${total()}`:"";
-$("all").onclick=async()=>{if(zipReady){try{await dl.save(zipReady)}catch(e){$("status").textContent=e.code=="declined"?"Download cancelado.":"Não consegui salvar. Tente de novo.";return}
-  zipReady=null;part++;if(part<total()){$("all").textContent="Preparar"+partName();$("status").textContent="Parte salva."}else{stale();$("status").textContent="Tudo salvo."}return}
- const b=await run(async()=>{const z=new JSZip(),from=part*PART,to=Math.min(list.length,from+PART);for(let i=from;i<to;i++){$("status").textContent=`Processando ${i+1} de ${list.length}…`;await new Promise(r=>setTimeout(r,30));z.file(nameOf(list[i],i),await exportBlob(list[i]))}return z.generateAsync({type:"blob"})});
- if(b){zipReady={filename:`fotos_editadas_${part+1}.zip`,data:b};$("all").textContent="Salvar"+(partName()||" o .zip");$("status").textContent="Pronto. Toque em salvar."}};
-const stale=()=>{zipReady=null;part=0;$("all").textContent="Baixar todas (.zip)"};
+$("all").onclick=async()=>{if(zips.length){try{await dl.save(zips[0])}catch(e){$("status").textContent=e.code=="declined"?"Download cancelado.":"Não consegui salvar. Tente de novo.";return}
+  zips.shift();part++;if(zips.length){$("all").textContent="Salvar"+partName();$("status").textContent="Parte salva."}else{stale();$("status").textContent="Tudo salvo."}return}
+ try{if(window.Notification&&Notification.permission=="default")Notification.requestPermission()}catch{}
+ const out=await run(async()=>{const r=[];for(let k=0;k<total();k++){const z=new JSZip(),from=k*PART,to=Math.min(list.length,from+PART);for(let i=from;i<to;i++){$("status").textContent=`Processando ${i+1} de ${list.length}… pode usar outro app, mas deixe esta aba aberta.`;await tick();z.file(nameOf(list[i],i),await exportBlob(list[i]))}
+   r.push({filename:`fotos_editadas_${k+1}.zip`,data:await z.generateAsync({type:"blob"})})}return r});
+ if(out){zips=out;part=0;$("all").textContent="Salvar"+(partName()||" o .zip");$("status").textContent="Pronto. Toque em salvar.";alertDone()}};
+const stale=()=>{zips=[];part=0;$("all").textContent="Baixar todas (.zip)"};
 document.addEventListener("input",stale);document.addEventListener("change",stale);
 $("presets").addEventListener("click",stale);$("reset").addEventListener("click",stale);
 </script>
