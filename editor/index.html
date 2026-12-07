@@ -302,6 +302,7 @@ small{color:var(--mu)}[hidden]{display:none!important}
 </x:xmpmeta></script>
 <script src="face.js"></script>
 <script src="seg.js"></script>
+<script src="heal.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 function parseXMP(t){const g=k=>{const m=t.match(new RegExp('crs:'+k+'="([^"]*)"'));return m?parseFloat(m[1])||0:0};
@@ -331,7 +332,7 @@ function slim(c,b){if(!b||!b.a)return;const x=c.getContext("2d"),W=c.width,H=c.h
    for(let n=0;n<3;n++)d[o+n]=s[p+n]*(1-t)+s[p+4+n]*t}}
  x.putImageData(out,0,0)}
 function guide(c,b){if(!b||!b.a||!$("b_guide").checked)return;const x=c.getContext("2d");x.save();x.strokeStyle="#fff";x.lineWidth=2;x.setLineDash([8,6]);x.shadowColor="#000";x.shadowBlur=4;x.beginPath();x.ellipse(b.x*c.width,b.y*c.height,b.w/200*c.width,b.h/200*c.height,0,0,7);x.stroke();x.restore()}
-function syncBody(){const b=(list[cur]&&list[cur].body)||BODY;$("b_amt").value=b.a;$("b_w").value=b.w;$("b_h").value=b.h}
+function syncBody(){const b=(list[cur]&&list[cur].body)||BODY;$("b_amt").value=b.a;$("b_w").value=b.w;$("b_h").value=b.h;$("f_bg").value=(list[cur]&&list[cur].bgv)||0;window.syncLR&&syncLR()}
 function setBody(ch){const it=list[cur];if(!it)return;it.body={...BODY,...it.body,...ch};stale();later()}
 function sharpen(c){const a=val("shp")/100*1.6;if(!a)return;const x=c.getContext("2d"),W=c.width,H=c.height,im=x.getImageData(0,0,W,H),d=im.data,L=new Float32Array(W*H);
  for(let i=0;i<L.length;i++)L[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];const r=Math.max(1,Math.round(Math.max(W,H)/2000)),B=boxBlur(boxBlur(L,W,H,r),W,H,r);
@@ -444,26 +445,26 @@ async function render(){const it=list[cur];if(!it)return;
  if(cropMode){const key=(it.rot||0)+"|"+!!it.flip+"|"+(it.crop&&it.crop.t||0);if(!it.rawc||it.rawk!==key){const p=await decode(it,1100,true);it.rawc=p;it.rawk=key;if(list[cur]!==it||!cropMode)return render()}
   const c=document.createElement("canvas");c.width=it.rawc.width;c.height=it.rawc.height;c.getContext("2d").drawImage(it.rawc,0,0);cropGuide(c,it);const v=$("cv");v.width=c.width;v.height=c.height;v.getContext("2d").drawImage(c,0,0);return}
  if(!it.prev){const ver=it.v;const p=await decode(it,1100);if(it.v!==ver)return render();if(shown&&shown!==it)shown.prev=null;it.prev=p;shown=it;if(list[cur]!==it){return render()}}
- const c=document.createElement("canvas");c.width=it.prev.width;c.height=it.prev.height;c.getContext("2d").drawImage(it.prev,0,0);
- if(!orig){if(fon()){try{if(!it.faces)$("fmsg").textContent="Procurando rostos…";await faces(it);if(list[cur]!==it)return;$("fmsg").textContent=it.faces.length?`${it.faces.length} rosto(s) nesta foto.`:"Nenhum rosto encontrado nesta foto."}catch{$("fmsg").textContent="Não consegui carregar o retoque. Confira a internet."}}process(c,it.stats);retouch(c,it.faces,fopt());slim(c,it.body);sharpen(c);
-  if(val("f_bg")>0){try{if(it.seg===undefined)$("bgmsg").textContent="Separando pessoas e fundo…";const sg=await subject(it);if(list[cur]!==it||it.prev===null)return;
-   $("bgmsg").textContent=sg?"":"Não achei pessoas nesta foto: ela fica sem desfoque.";blurBg(c,sg,val("f_bg")/100)}catch{$("bgmsg").textContent="Não consegui carregar o desfoque. Confira a internet."}}
-  mark(c);guide(c,it.body)}const v=$("cv");v.width=c.width;v.height=c.height;v.getContext("2d").drawImage(c,0,0)}
-let raf;const later=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(render)};
+ const c=document.createElement("canvas");c.width=it.prev.width;c.height=it.prev.height;c.getContext("2d").drawImage(it.prev,0,0);healCached(c,it);
+ if(!orig){if(fon()){try{if(!it.faces)$("fmsg").textContent="Procurando rostos…";await faces(it);if(list[cur]!==it)return;$("fmsg").textContent=it.faces.length?`${it.faces.length} rosto(s) nesta foto.`:"Nenhum rosto encontrado nesta foto."}catch{$("fmsg").textContent="Não consegui carregar o retoque. Confira a internet."}}process(c,it.stats);await lrPrep(it);if(list[cur]!==it)return;lrApply(c,it);retouch(c,it.faces,fopt());slim(c,it.body);sharpen(c);
+  if((it.bgv||0)>0){try{if(it.seg===undefined)$("bgmsg").textContent="Separando pessoas e fundo…";const sg=await subject(it);if(list[cur]!==it||it.prev===null)return;
+   $("bgmsg").textContent=sg?"":"Não achei pessoas nesta foto: ela fica sem desfoque.";blurBg(c,sg,it.bgv/100)}catch{$("bgmsg").textContent="Não consegui carregar o desfoque. Confira a internet."}}
+  mark(c);guide(c,it.body);lrOverlay(c,it)}const v=$("cv");v.width=c.width;v.height=c.height;v.getContext("2d").drawImage(c,0,0)}
+let raf;const later=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(render);window.persistLater&&persistLater()};
 $("files").onchange=async e=>{const fs=[...e.target.files];let bad=0;
  for(const f of fs){$("msg").textContent="Abrindo "+f.name+"…";try{const it={name:f.name,...(/\.cr2$/i.test(f.name)?await readCR2(f):{blob:f,ori:1})};const p=await decode(it,300);it.stats=analyze(p);it.thumb=p.toDataURL("image/jpeg",.6);list.push(it)}catch{bad++}}
  e.target.value="";$("thumbs").replaceChildren(...list.map((it,i)=>{const t=new Image();t.src=it.thumb;t.alt=it.name;t.className=i==cur?"on":"";
-  t.onclick=()=>{cur=i;syncBody();syncCrop();[...$("thumbs").children].forEach((n,j)=>n.className=j==i?"on":"");render()};return t}));
+  t.onclick=()=>{cur=i;syncBody();syncCrop();paintThumbs();render()};return t}));
  $("msg").textContent=`${list.length} foto(s) carregada(s).`+(bad?` ${bad} não abriu(ram): use JPG, PNG ou CR2.`:"");
  $("view").hidden=!list.length;syncBody();syncCrop();buttons();render()};
-async function rotate(its,d,flip){busy=true;buttons();for(const it of its){if(flip)it.flip=!it.flip;else it.rot=((it.rot||0)+(it.flip?4-d:d))%4;it.crop=null;it.rawc=null;inval(it);const i=list.indexOf(it);try{it.thumb=(await decode(it,300)).toDataURL("image/jpeg",.6);$("thumbs").children[i].src=it.thumb}catch{}}busy=false;syncCrop();stale();buttons();render()}
+async function rotate(its,d,flip){busy=true;buttons();for(const it of its){if(flip)it.flip=!it.flip;else it.rot=((it.rot||0)+(it.flip?4-d:d))%4;it.crop=null;it.rawc=null;it.ha=null;it.hm=null;it.hcC=null;it.lm=(it.lm||[]).filter(m=>m.t!="brush");inval(it);const i=list.indexOf(it);try{it.thumb=(await decode(it,300)).toDataURL("image/jpeg",.6);$("thumbs").children[i].src=it.thumb}catch{}}busy=false;syncCrop();stale();buttons();render()}
 const act=(d,f,all)=>()=>{if(!busy&&list.length)rotate(all?list:[list[cur]],d,f)};
 $("rl").onclick=act(3);$("rr").onclick=act(1);$("fl").onclick=act(0,true);$("rall").onclick=act(1,false,true);
 const setF=v=>{FK.forEach((k,i)=>$("f_"+k).value=v[i]);stale();later()};$("fauto").onclick=()=>setF([45,65,25,20,15,45]);$("foff").onclick=()=>{setF([0,0,0,0,0,0]);$("fmsg").textContent="Retoque desligado."};
 FK.forEach(k=>$("f_"+k).oninput=later);
 $("b_amt").oninput=()=>setBody({a:val("b_amt")});$("b_w").oninput=()=>setBody({w:val("b_w")});$("b_h").oninput=()=>setBody({h:val("b_h")});$("b_guide").onchange=later;
 $("b_off").onclick=()=>{const it=list[cur];if(it){it.body=null;syncBody();stale();later()}};
-$("cv").onclick=e=>{const r=$("cv").getBoundingClientRect(),it=list[cur];if(!it||cropMode)return;setBody({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,a:(it.body&&it.body.a)||40});syncBody()};
+$("cv").onclick=e=>{const r=$("cv").getBoundingClientRect(),it=list[cur];if(!it||cropMode||LT.tool)return;setBody({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,a:(it.body&&it.body.a)||40});syncBody()};
 $("c_z").oninput=()=>setCrop({z:val("c_z")/100});$("c_t").oninput=()=>setCrop({t:val("c_t")/10});
 $("c_edit").onchange=()=>{cropMode=$("c_edit").checked;$("cv").style.touchAction=cropMode?"none":"";later()};
 $("c_off").onclick=()=>{const it=list[cur];if(!it)return;it.crop=null;inval(it);syncCrop();stale();later();refThumb(it)};
@@ -477,7 +478,6 @@ $("c_all").onclick=async()=>{if(busy||!list.length)return;const q=(list[cur].cro
  for(let i=0;i<list.length;i++){$("cmsg").textContent=`Enquadrando ${i+1} de ${list.length}…`;await tick();const it=list[i];
   try{if(await faceCrop(it,q)){n++;ch.push(it)}else if(q){setCropFor(it,{q});ch.push(it)}}catch{}}
  busy=false;free();buttons();stale();syncCrop();later();for(const it of ch)await refThumb(it);$("cmsg").textContent=`${n} de ${list.length} fotos enquadradas pelos rostos.`;alertDone()};
-$("f_bg").oninput=later;$("bgauto").onclick=()=>{$("f_bg").value=55;stale();later()};$("bgoff").onclick=()=>{$("f_bg").value=0;$("bgmsg").textContent="";stale();later()};
 function addBtn(n){const b=document.createElement("button");b.textContent=n;b.className=n==preset?"on":"";
  b.onclick=()=>{preset=n;[...$("presets").children].forEach(k=>k.className=k.textContent==n?"on":"");later()};$("presets").append(b);return b}
 Object.keys(P).forEach(addBtn);
@@ -492,8 +492,8 @@ const mi=new Image();mi.onload=()=>{mps=mi;const c=document.createElement("canva
  const w=new Image();w.onload=()=>{mpsW=w;if($("marks").children[1].className=="on")pick("branco")};w.src=c.toDataURL();if($("marks").children[0].className=="on")pick("cor")};mi.src="logo.png";
 $("logo").onchange=async e=>{if(!e.target.files[0])return;try{const l=await load(e.target.files[0]);pick("outro");logo=l;later()}catch{$("status").textContent="Não consegui abrir o logo."}e.target.value=""};
 const o=$("orig"),set=v=>{orig=v;render()};o.onpointerdown=()=>set(true);o.onpointerup=o.onpointerleave=o.onpointercancel=()=>{if(orig)set(false)};o.oncontextmenu=e=>e.preventDefault();
-async function exportBlob(it){const c=await decode(it,4096);const fs=await faces(it);process(c,it.stats);retouch(c,fs,fopt());slim(c,it.body);sharpen(c);
- if(val("f_bg")>0){try{blurBg(c,await subject(it),val("f_bg")/100)}catch{}}mark(c);return new Promise((ok,no)=>c.toBlob(b=>{c.width=c.height=0;b?ok(b):no(new Error())},"image/jpeg",.92))}
+async function exportBlob(it){const c=await decode(it,4096);healCached(c,it);const fs=await faces(it);process(c,it.stats);await lrPrep(it);lrApply(c,it);retouch(c,fs,fopt());slim(c,it.body);sharpen(c);
+ if((it.bgv||0)>0){try{blurBg(c,await subject(it),it.bgv/100)}catch{}}mark(c);return new Promise((ok,no)=>c.toBlob(b=>{c.width=c.height=0;b?ok(b):no(new Error())},"image/jpeg",.92))}
 const nameOf=(it,i)=>(it.name.replace(/\.[^.]+$/,"")||"foto")+(i===undefined?"":"_"+(i+1))+"_editada.jpg";
 let wl=null;
 async function keep(){try{if(navigator.wakeLock&&!wl){wl=await navigator.wakeLock.request("screen");wl.addEventListener("release",()=>{wl=null})}}catch{}}
@@ -520,5 +520,6 @@ const stale=()=>{zips=[];part=0;$("all").textContent="Baixar todas (.zip)"};
 document.addEventListener("input",stale);document.addEventListener("change",stale);
 $("presets").addEventListener("click",stale);$("reset").addEventListener("click",stale);
 </script>
+<script src="lr.js"></script>
 </body>
 </html>
