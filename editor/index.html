@@ -52,7 +52,7 @@ small{color:var(--mu)}[hidden]{display:none!important}
 </section>
 <section>
 <h2>Fundo</h2>
-<small>Desfoca o fundo e mantém as pessoas nítidas. Vale para todas as fotos; as que não têm pessoas (só doces, decoração) ficam como estão.</small>
+<small>Desfoca o fundo e mantém as pessoas nítidas. Vale só para a foto atual (para várias, use "Escolher fotos"); as que não têm pessoas (só doces, decoração) ficam como estão.</small>
 <div class="row"><button id="bgauto" class="pri">Desfoque suave</button><button id="bgoff">Sem desfoque</button></div>
 <label>Desfocar fundo<input id="f_bg" type="range" min="0" max="100" value="0"></label>
 <small id="bgmsg"></small>
@@ -448,7 +448,7 @@ async function render(){const it=list[cur];if(!it)return;
  const c=document.createElement("canvas");c.width=it.prev.width;c.height=it.prev.height;c.getContext("2d").drawImage(it.prev,0,0);healCached(c,it);
  if(!orig){if(fon()){try{if(!it.faces)$("fmsg").textContent="Procurando rostos…";await faces(it);if(list[cur]!==it)return;$("fmsg").textContent=it.faces.length?`${it.faces.length} rosto(s) nesta foto.`:"Nenhum rosto encontrado nesta foto."}catch{$("fmsg").textContent="Não consegui carregar o retoque. Confira a internet."}}process(c,it.stats);await lrPrep(it);if(list[cur]!==it)return;lrApply(c,it);retouch(c,it.faces,fopt());slim(c,it.body);sharpen(c);
   if((it.bgv||0)>0){try{if(it.seg===undefined)$("bgmsg").textContent="Separando pessoas e fundo…";const sg=await subject(it);if(list[cur]!==it||it.prev===null)return;
-   $("bgmsg").textContent=sg?"":"Não achei pessoas nesta foto: ela fica sem desfoque.";blurBg(c,sg,it.bgv/100)}catch{$("bgmsg").textContent="Não consegui carregar o desfoque. Confira a internet."}}
+   $("bgmsg").textContent=sg?"":"Não achei pessoas nesta foto: ela fica sem desfoque.";blurBg(c,sg,it.bgv/100,it)}catch{$("bgmsg").textContent="Não consegui carregar o desfoque. Confira a internet."}}
   mark(c);guide(c,it.body);lrOverlay(c,it)}const v=$("cv");v.width=c.width;v.height=c.height;v.getContext("2d").drawImage(c,0,0)}
 let raf;const later=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(render);window.persistLater&&persistLater()};
 $("files").onchange=async e=>{const fs=[...e.target.files];let bad=0;
@@ -457,7 +457,7 @@ $("files").onchange=async e=>{const fs=[...e.target.files];let bad=0;
   t.onclick=()=>{cur=i;syncBody();syncCrop();paintThumbs();render()};return t}));
  $("msg").textContent=`${list.length} foto(s) carregada(s).`+(bad?` ${bad} não abriu(ram): use JPG, PNG ou CR2.`:"");
  $("view").hidden=!list.length;syncBody();syncCrop();buttons();render()};
-async function rotate(its,d,flip){busy=true;buttons();for(const it of its){if(flip)it.flip=!it.flip;else it.rot=((it.rot||0)+(it.flip?4-d:d))%4;it.crop=null;it.rawc=null;it.ha=null;it.hm=null;it.hcC=null;it.lm=(it.lm||[]).filter(m=>m.t!="brush");inval(it);const i=list.indexOf(it);try{it.thumb=(await decode(it,300)).toDataURL("image/jpeg",.6);$("thumbs").children[i].src=it.thumb}catch{}}busy=false;syncCrop();stale();buttons();render()}
+async function rotate(its,d,flip){busy=true;buttons();for(const it of its){if(flip)it.flip=!it.flip;else it.rot=((it.rot||0)+(it.flip?4-d:d))%4;it.crop=null;it.rawc=null;it.ha=null;it.hm=null;it.hcC=null;it.kp=it.bp=null;it.lm=(it.lm||[]).filter(m=>m.t!="brush");inval(it);const i=list.indexOf(it);try{it.thumb=(await decode(it,300)).toDataURL("image/jpeg",.6);$("thumbs").children[i].src=it.thumb}catch{}}busy=false;syncCrop();stale();buttons();render()}
 const act=(d,f,all)=>()=>{if(!busy&&list.length)rotate(all?list:[list[cur]],d,f)};
 $("rl").onclick=act(3);$("rr").onclick=act(1);$("fl").onclick=act(0,true);$("rall").onclick=act(1,false,true);
 const setF=v=>{FK.forEach((k,i)=>$("f_"+k).value=v[i]);stale();later()};$("fauto").onclick=()=>setF([45,65,25,20,15,45]);$("foff").onclick=()=>{setF([0,0,0,0,0,0]);$("fmsg").textContent="Retoque desligado."};
@@ -493,7 +493,7 @@ const mi=new Image();mi.onload=()=>{mps=mi;const c=document.createElement("canva
 $("logo").onchange=async e=>{if(!e.target.files[0])return;try{const l=await load(e.target.files[0]);pick("outro");logo=l;later()}catch{$("status").textContent="Não consegui abrir o logo."}e.target.value=""};
 const o=$("orig"),set=v=>{orig=v;render()};o.onpointerdown=()=>set(true);o.onpointerup=o.onpointerleave=o.onpointercancel=()=>{if(orig)set(false)};o.oncontextmenu=e=>e.preventDefault();
 async function exportBlob(it){const c=await decode(it,4096);healCached(c,it);const fs=await faces(it);process(c,it.stats);await lrPrep(it);lrApply(c,it);retouch(c,fs,fopt());slim(c,it.body);sharpen(c);
- if((it.bgv||0)>0){try{blurBg(c,await subject(it),it.bgv/100)}catch{}}mark(c);return new Promise((ok,no)=>c.toBlob(b=>{c.width=c.height=0;b?ok(b):no(new Error())},"image/jpeg",.92))}
+ if((it.bgv||0)>0){try{blurBg(c,await subject(it),it.bgv/100,it)}catch{}}mark(c);return new Promise((ok,no)=>c.toBlob(b=>{c.width=c.height=0;b?ok(b):no(new Error())},"image/jpeg",.92))}
 const nameOf=(it,i)=>(it.name.replace(/\.[^.]+$/,"")||"foto")+(i===undefined?"":"_"+(i+1))+"_editada.jpg";
 let wl=null;
 async function keep(){try{if(navigator.wakeLock&&!wl){wl=await navigator.wakeLock.request("screen");wl.addEventListener("release",()=>{wl=null})}}catch{}}

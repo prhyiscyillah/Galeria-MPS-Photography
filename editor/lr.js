@@ -64,6 +64,12 @@ function maskAlpha(c,it,mk){const W=c.width,H=c.height,a=new Float32Array(W*H),f
  else return null;
  if(mk.inv)for(let i=0;i<a.length;i++)a[i]=1-a[i];
  return a}
+function bgMask(c,sg,it){if(sg.rk!==c.width+"x"+c.height){sg.r=refineMask(c,sg);sg.rk=c.width+"x"+c.height}const M=sg.r;if(!it||(!it.kp&&!it.bp))return M;
+ const f=frameMap(c,it),m=new Float32Array(M.m),Wd=c.width,Hd=c.height;
+ for(let y=0;y<M.h;y++)for(let x=0;x<M.w;x++){const fx=f.ax+f.bx*(x+.5)/M.w*Wd,fy=f.ay+f.by*(y+.5)/M.h*Hd,i=y*M.w+x;let v=m[i];
+  if(it.kp){const q=it.kp;v=Math.max(v,bilin(q.m,q.mw,q.mh,fx*q.mw-.5,fy*q.mh-.5)/255)}
+  if(it.bp){const q=it.bp;v*=1-bilin(q.m,q.mw,q.mh,fx*q.mw-.5,fy*q.mh-.5)/255}m[i]=v}
+ return{w:M.w,h:M.h,m}}
 const mkAny=mk=>MADJ.some(s=>mk.adj&&mk.adj[s[0]]);
 /* ---------- aplicação ---------- */
 async function lrPrep(it){if((it.lm||[]).some(m=>(m.t=="person"||m.t=="bg")&&mkAny(m)))try{await subject(it)}catch{}}
@@ -76,7 +82,7 @@ function lrApply(c,it){const p=it.lr||{},lm=(it.lm||[]).filter(mkAny),any=lrAny(
 function lrOverlay(c,it){const x=c.getContext("2d"),W=c.width,H=c.height,f=frameMap(c,it);
  const tint=(M,col)=>{if(!M)return;const t=document.createElement("canvas");t.width=M.mw;t.height=M.mh;const g=t.getContext("2d"),im=g.createImageData(M.mw,M.mh);for(let i=0;i<M.m.length;i++){im.data[i*4]=col[0];im.data[i*4+1]=col[1];im.data[i*4+2]=col[2];im.data[i*4+3]=M.m[i]*.5}g.putImageData(im,0,0);
   const R=cropRect(it.rw,it.rh,it.crop);x.drawImage(t,R.x/it.rw*M.mw,R.y/it.rh*M.mh,R.w/it.rw*M.mw,R.h/it.rh*M.mh,0,0,W,H)};
- if(it.hm)tint(it.hm,[255,40,40]);
+ if(it.hm)tint(it.hm,[255,40,40]);if(LT.tool=="keep"||LT.tool=="more"){tint(it.kp,[40,200,90]);tint(it.bp,[255,150,30])}
  const mk=(it.lm||[])[LT.mask];if(mk&&mk.t=="brush"&&(LT.tool=="brush"||LT.tool=="shadow"||LT.mask>=0))tint(mk.M,[40,120,255]);
  if(mk&&mk.t=="lin"){const px=u=>(u-f.ax)/f.bx,py=v=>(v-f.ay)/f.by;x.save();x.strokeStyle="#4af";x.lineWidth=2;x.beginPath();x.moveTo(px(mk.x1),py(mk.y1));x.lineTo(px(mk.x2),py(mk.y2));x.stroke();x.restore()}
  if(mk&&mk.t=="rad"){x.save();x.strokeStyle="#4af";x.lineWidth=2;x.beginPath();x.ellipse((mk.cx-f.ax)/f.bx,(mk.cy-f.ay)/f.by,mk.rx/f.bx,mk.ry/f.by,0,0,7);x.stroke();x.restore()}}
@@ -92,7 +98,7 @@ async function autoLR(it){const c=await decode(it,420);process(c,it.stats);const
 const DB="mps-migr",idbOpen=()=>new Promise((ok,no)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore("s");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const idbGet=async k=>{const db=await idbOpen();return new Promise((ok,no)=>{const r=db.transaction("s").objectStore("s").get(k);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})};
 const idbSet=async(k,v)=>{const db=await idbOpen();return new Promise((ok,no)=>{const t=db.transaction("s","readwrite");t.objectStore("s").put(v,k);t.oncomplete=()=>ok();t.onerror=()=>no(t.error)})};
-const MF=["name","ori","rot","flip","crop","stats","thumb","body","lr","hsl","lm","bgv","ha","rw","rh"];let bsig="",pt;
+const MF=["kp","bp","name","ori","rot","flip","crop","stats","thumb","body","lr","hsl","lm","bgv","ha","rw","rh"];let bsig="",pt;
 function persistLater(){clearTimeout(pt);pt=setTimeout(persistNow,2500)}
 async function persistNow(){if(!list.length)return;try{const sig=list.map(i=>i.name+(i.blob&&i.blob.size)).join("|");
  if(sig!==bsig){await idbSet("blobs",list.map(i=>i.blob));bsig=sig}
@@ -153,6 +159,9 @@ function hook(){
  $("f_bg").oninput=()=>{const it=list[cur];if(it){it.bgv=val("f_bg");stale();later()}};
  $("bgauto").onclick=()=>{const it=list[cur];if(!it)return;it.bgv=55;$("f_bg").value=55;stale();later()};
  $("bgoff").onclick=()=>{const it=list[cur];if(!it)return;it.bgv=0;$("f_bg").value=0;$("bgmsg").textContent="";stale();later()};
+const bgp=document.createElement("div");bgp.innerHTML='<small>Se o desfoque pegou onde não devia, pinte de verde para manter nítido. Para desfocar mais uma área, pinte de laranja.</small><div class="row"><button id="bk_keep">Manter nítido (verde)</button><button id="bk_more">Desfocar aqui (laranja)</button></div><label>Tamanho do pincel<input id="bk_size" type="range" min="1" max="30" value="8"></label><label style="display:flex;gap:8px"><input id="bk_erase" type="checkbox">Apagar a pintura</label><button id="bk_clr">Limpar pinturas desta foto</button>';$("bgmsg").after(bgp);
+ const bkTool=t=>{const it=list[cur];if(!it)return;LT.tool=LT.tool==t?null:t;LT.mask=-1;if(LT.tool=="keep"&&!it.kp)it.kp=newM(it);if(LT.tool=="more"&&!it.bp)it.bp=newM(it);$("bk_keep").className=LT.tool=="keep"?"on":"";$("bk_more").className=LT.tool=="more"?"on":"";$("cv").style.touchAction=LT.tool?"none":"";if(LT.tool&&!(it.bgv>0)){it.bgv=55;$("f_bg").value=55}later()};
+ $("bk_keep").onclick=()=>bkTool("keep");$("bk_more").onclick=()=>bkTool("more");$("bk_clr").onclick=()=>{const it=list[cur];if(it){it.kp=it.bp=null;stale();later()}};
  $("sel_on").onchange=()=>{LT.sel=$("sel_on").checked};
  const T=$("thumbs");T.addEventListener("click",e=>{if(!LT.sel)return;const i=[...T.children].indexOf(e.target);if(i<0)return;e.stopImmediatePropagation();e.preventDefault();list[i].sel=!list[i].sel;paintThumbs();$("selmsg").textContent=list.filter(x=>x.sel).length+" foto(s) marcada(s)."},true);
  const targets=()=>list.filter(x=>x.sel);
@@ -168,11 +177,13 @@ function hook(){
  const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
  cv.addEventListener("pointerdown",e=>{const it=list[cur];if(!it||!LT.tool||cropMode)return;e.preventDefault();e.stopImmediatePropagation();cv.setPointerCapture(e.pointerId);const[nx,ny]=pos(e),[u,v]=toFrame(it,nx,ny);drag={u,v};
   const mk=(it.lm||[])[LT.mask];if(LT.tool=="heal"){if(!it.hm)it.hm=newM(it);paintM(it,it.hm,u,v,val("lt_size"),$("lt_erase").checked,false)}
+  else if(LT.tool=="keep"||LT.tool=="more")paintM(it,LT.tool=="keep"?it.kp:it.bp,u,v,val("bk_size"),$("bk_erase").checked,true);
   else if(mk&&(LT.tool=="brush"||LT.tool=="shadow"))paintM(it,mk.M,u,v,LT.size||6,LT.erase,true);
   else if(mk&&LT.tool=="lin"){mk.x1=mk.x2=u;mk.y1=mk.y2=v}else if(mk&&LT.tool=="rad"){mk.cx=u;mk.cy=v;mk.rx=mk.ry=.02}
   stale();later()},true);
  cv.addEventListener("pointermove",e=>{const it=list[cur];if(!drag||!it)return;e.preventDefault();const[nx,ny]=pos(e),[u,v]=toFrame(it,nx,ny),mk=(it.lm||[])[LT.mask];
   if(LT.tool=="heal")paintM(it,it.hm,u,v,val("lt_size"),$("lt_erase").checked,false);
+  else if(LT.tool=="keep"||LT.tool=="more")paintM(it,LT.tool=="keep"?it.kp:it.bp,u,v,val("bk_size"),$("bk_erase").checked,true);
   else if(mk&&(LT.tool=="brush"||LT.tool=="shadow"))paintM(it,mk.M,u,v,LT.size||6,LT.erase,true);
   else if(mk&&LT.tool=="lin"){mk.x2=u;mk.y2=v}else if(mk&&LT.tool=="rad"){mk.rx=Math.max(.02,Math.abs(u-mk.cx));mk.ry=Math.max(.02,Math.abs(v-mk.cy))}
   later()},true);

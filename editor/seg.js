@@ -24,8 +24,8 @@ function refineMask(c,sg){const sc=Math.min(1,512/Math.max(c.width,c.height)),w=
  const e=Math.max(1,Math.round(w/170)),mn=(a,dx,dy)=>{const o=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=1;for(let k=-e;k<=e;k++){const q=a[Math.min(h-1,Math.max(0,y+k*dy))*w+Math.min(w-1,Math.max(0,x+k*dx))];if(q<v)v=q}o[y*w+x]=v}return o};
  return{w,h,m:boxBlur(mn(mn(m,1,0),0,1),w,h,1)}}
 /* Desfoca só o fundo. k = 0 a 1. O fundo é calculado sem misturar a cor das pessoas (sem "brilho" em volta delas). */
-function blurBg(c,sg,k){if(!sg||!k)return;const W=c.width,H=c.height,x=c.getContext("2d"),key=W+"x"+H;
- if(sg.rk!==key){sg.r=refineMask(c,sg);sg.rk=key}const M=sg.r,R=k*.035*Math.max(W,H),f=Math.max(1,Math.floor(R/4)),sw=Math.ceil(W/f),sh=Math.ceil(H/f),
+function blurBg(c,sg,k,it){if(!k)return;if(!sg&&it&&it.bp)sg={w:8,h:8,m:new Float32Array(64).fill(1)};if(!sg)return;const W=c.width,H=c.height,x=c.getContext("2d"),key=W+"x"+H;
+ if(sg.rk!==key){sg.r=refineMask(c,sg);sg.rk=key}const M=window.bgMask?bgMask(c,sg,it):sg.r,R=k*.035*Math.max(W,H),f=Math.max(1,Math.floor(R/4)),sw=Math.ceil(W/f),sh=Math.ceil(H/f),
  mk=(w,h)=>{const t=document.createElement("canvas");t.width=w;t.height=h;const g=t.getContext("2d");g.imageSmoothingEnabled=true;g.imageSmoothingQuality="high";return[t,g]},
  [t,g]=mk(sw,sh);g.drawImage(c,0,0,sw,sh);const im=g.getImageData(0,0,sw,sh),sd=im.data,wb=new Float32Array(sw*sh),ch=[0,1,2].map(()=>new Float32Array(sw*sh));
  for(let y=0;y<sh;y++)for(let X=0;X<sw;X++){const i=y*sw+X,m=bilin(M.m,M.w,M.h,(X+.5)*M.w/sw-.5,(y+.5)*M.h/sh-.5),b=1-Math.min(1,m*1.25);wb[i]=b;for(let q=0;q<3;q++)ch[q][i]=sd[i*4+q]*b}
