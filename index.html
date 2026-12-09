@@ -603,7 +603,7 @@ function renderGallery(payload) {
         </div>
       ` : ''}
 
-      <p class="footer-tip">Toque em ♡ para marcar suas favoritas${payload.whatsapp ? ' e enviar a lista para a fotógrafa pelo WhatsApp' : ''}. Toque na foto para ver em tela cheia${payload.permitirDownload !== false ? ' e use o botão Salvar para guardar na galeria do celular' : ''}.${(payload.permitirDownload !== false && IS_IOS) ? ' No iPhone, escolha <b>Salvar Imagem</b> na janela que abrir.' : ''}</p>
+      <p class="footer-tip">Toque em ♡ para marcar suas favoritas${payload.whatsapp ? ' e enviar a lista para a fotógrafa pelo WhatsApp' : ''}. Toque na foto para ver em tela cheia${payload.permitirDownload !== false ? ' e use o botão Salvar para guardar na galeria do celular' : ''}.${(payload.permitirDownload !== false && IS_IOS) ? ' No iPhone, escolha <b>Salvar Imagem</b> na janela que abrir.' : ''}${(payload.permitirDownload !== false && !IS_IOS) ? ' No Android, escolha <b>Fotos</b>, <b>Google Fotos</b> ou <b>Galeria</b> na janela que abrir.' : ''}</p>
     </div>
 
     <div id="favBar">
@@ -690,7 +690,7 @@ function enviarFavoritas() {
 }
 /* --------------------------- SALVAR NA GALERIA DO CELULAR --------------------------- */
 // iPhone: só a janela de compartilhar ("Salvar Imagem") manda a foto para o app Fotos.
-// Android: o download do arquivo de imagem já aparece na galeria (pasta Download).
+// Android: usa a mesma janela de compartilhar (escolher Fotos/Galeria); se não houver, baixa para a pasta Download.
 const LOTE_IOS = 10;
 const ARQUIVOS = new Map(); // índice -> promessa do arquivo
 const PRONTOS = new Map();  // índice -> arquivo já baixado
@@ -752,10 +752,16 @@ async function salvarFotoAtual() {
     toast('Toque e segure a foto para salvar.');
     return;
   }
-  if (!IS_IOS) { baixarArquivo(file); toast('Foto salva! Veja na galeria (pasta Download).'); return; }
-  if (!podeCompartilhar([file])) { toast('Toque e segure a foto e escolha "Salvar em Fotos". Ou abra o link no Safari.'); return; }
-  try { await navigator.share({ files: [file] }); }
-  catch (e) { if (e.name !== 'AbortError') toast('Toque e segure a foto e escolha "Salvar em Fotos".'); }
+  if (!podeCompartilhar([file])) {
+    if (!IS_IOS) { baixarArquivo(file); toast('Foto baixada! Procure na pasta Download.'); return; }
+    toast('Toque e segure a foto e escolha "Salvar em Fotos". Ou abra o link no Safari.'); return;
+  }
+  try { await navigator.share({ files: [file] }); if (!IS_IOS) toast('Se escolheu Fotos/Galeria, ela já está salva.'); }
+  catch (e) {
+    if (e.name === 'AbortError') return;
+    if (!IS_IOS) { baixarArquivo(file); toast('Foto baixada! Procure na pasta Download.'); return; }
+    toast('Toque e segure a foto e escolha "Salvar em Fotos".');
+  }
 }
 
 /* Várias fotos */
@@ -779,8 +785,13 @@ function salvarVarias(indices) {
   const vez = ++painelVez;
   const n = indices.length;
   const nFotos = q => q + (q === 1 ? ' foto' : ' fotos');
-  if (IS_IOS) { loteIOS(indices, 0, vez); return; }
-  painel('As fotos vão para a galeria (pasta Download). Se o navegador perguntar, permita baixar vários arquivos.', 'Salvar ' + nFotos(n), async () => {
+  if (IS_IOS || (navigator.share && navigator.canShare)) { loteIOS(indices, 0, vez); return; }
+  baixarVarias(indices, vez);
+}
+function baixarVarias(indices, vez) {
+  const n = indices.length;
+  const nFotos = q => q + (q === 1 ? ' foto' : ' fotos');
+  painel('As fotos vão para a pasta Download do celular. Se o navegador perguntar, permita baixar vários arquivos.', 'Baixar ' + nFotos(n), async () => {
     let falhas = 0;
     for (let k = 0; k < n; k++) {
       if (vez !== painelVez) return;
@@ -806,20 +817,26 @@ async function loteIOS(indices, inicio, vez) {
     return;
   }
   if (vez !== painelVez) return;
-  if (!podeCompartilhar(files)) { painel('Este navegador não deixa salvar várias fotos. Abra o link no Safari.'); return; }
+  if (!podeCompartilhar(files)) {
+    if (!IS_IOS) { baixarVarias(indices, vez); return; }
+    painel('Este navegador não deixa salvar várias fotos. Abra o link no Safari.'); return;
+  }
   const enviar = async () => {
     try { await navigator.share({ files }); }
     catch (e) {
-      if (e.name !== 'AbortError') painel('Não abriu a janela. Toque de novo.', 'Salvar fotos ' + faixa, enviar);
+      if (e.name !== 'AbortError') {
+        if (!IS_IOS) { baixarVarias(indices, vez); return; }
+        painel('Não abriu a janela. Toque de novo.', 'Salvar fotos ' + faixa, enviar);
+      }
       return;
     }
     if (vez !== painelVez) return;
     liberarFotos(lote);
     const prox = inicio + lote.length;
-    if (prox >= indices.length) painel('Pronto! ✅ Veja as fotos no app Fotos.');
+    if (prox >= indices.length) painel(IS_IOS ? 'Pronto! ✅ Veja as fotos no app Fotos.' : 'Pronto! ✅ Se escolheu Fotos/Galeria, elas já estão salvas.');
     else loteIOS(indices, prox, vez);
   };
-  painel('Toque no botão e escolha "Salvar ' + (files.length > 1 ? files.length + ' Imagens' : 'Imagem') + '".', 'Salvar fotos ' + faixa, enviar);
+  painel(IS_IOS ? 'Toque no botão e escolha "Salvar ' + (files.length > 1 ? files.length + ' Imagens' : 'Imagem') + '".' : 'Toque no botão e escolha Fotos, Google Fotos ou Galeria na janela que abrir.', 'Salvar fotos ' + faixa, enviar);
 }
 
 /* --------------------------- VISUALIZADOR EM TELA CHEIA --------------------------- */
