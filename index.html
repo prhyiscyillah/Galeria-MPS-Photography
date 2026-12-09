@@ -151,7 +151,7 @@
   .grid figure.hide { display:none; }
   body.has-favbar { padding-bottom: 110px; }
   #favBar {
-    position:fixed; left:0; right:0; bottom:0; z-index:900; display:none;
+    position:fixed; left:0; right:0; bottom:0; z-index:1100; display:none;
     background:var(--bg-elev); border-top:1px solid var(--gold); box-shadow:0 -8px 24px rgba(0,0,0,.12);
     padding:10px 12px calc(10px + env(safe-area-inset-bottom)); gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;
   }
@@ -722,6 +722,17 @@ function liberarFotos(indices) {
 function podeCompartilhar(files) {
   return !!(navigator.share && navigator.canShare && navigator.canShare({ files }));
 }
+const IS_SAMSUNG = /SamsungBrowser/i.test(navigator.userAgent);
+function abrirNoChrome() {
+  location.href = 'intent://' + location.host + location.pathname + location.search + '#Intent;scheme=https;package=com.android.chrome;end';
+}
+function avisoSamsung() {
+  painel('O navegador da Samsung não salva direto na galeria. Abra esta página no Chrome e toque em Salvar de novo.', 'Abrir no Chrome', abrirNoChrome);
+}
+function plantaBAndroid(file) {
+  if (IS_SAMSUNG) { avisoSamsung(); return; }
+  baixarArquivo(file); toast('Foto baixada! Procure na pasta Download.');
+}
 function baixarArquivo(file) {
   const a = document.createElement('a');
   const url = URL.createObjectURL(file);
@@ -753,13 +764,13 @@ async function salvarFotoAtual() {
     return;
   }
   if (!podeCompartilhar([file])) {
-    if (!IS_IOS) { baixarArquivo(file); toast('Foto baixada! Procure na pasta Download.'); return; }
+    if (!IS_IOS) { plantaBAndroid(file); return; }
     toast('Toque e segure a foto e escolha "Salvar em Fotos". Ou abra o link no Safari.'); return;
   }
   try { await navigator.share({ files: [file] }); if (!IS_IOS) toast('Se escolheu Fotos/Galeria, ela já está salva.'); }
   catch (e) {
     if (e.name === 'AbortError') return;
-    if (!IS_IOS) { baixarArquivo(file); toast('Foto baixada! Procure na pasta Download.'); return; }
+    if (!IS_IOS) { plantaBAndroid(file); return; }
     toast('Toque e segure a foto e escolha "Salvar em Fotos".');
   }
 }
@@ -789,6 +800,7 @@ function salvarVarias(indices) {
   baixarVarias(indices, vez);
 }
 function baixarVarias(indices, vez) {
+  if (IS_SAMSUNG) { avisoSamsung(); return; }
   const n = indices.length;
   const nFotos = q => q + (q === 1 ? ' foto' : ' fotos');
   painel('As fotos vão para a pasta Download do celular. Se o navegador perguntar, permita baixar vários arquivos.', 'Baixar ' + nFotos(n), async () => {
